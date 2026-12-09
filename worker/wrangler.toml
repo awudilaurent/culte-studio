@@ -1,0 +1,10 @@
+name = "culte-studio-ia"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[ai]
+binding = "AI"
+
+[vars]
+ALLOWED_ORIGINS = "https://awudilaurent.github.io,http://localhost:8765"

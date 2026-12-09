@@ -21,3 +21,13 @@ Petite appli web (PWA) pour monter les stories du culte **directement sur le té
 ## Technique
 
 Site statique (GitHub Pages), sans serveur. Basé sur [Mediabunny](https://mediabunny.dev) (licence MPL-2.0) et `@mediabunny/aac-encoder` (FFmpeg, LGPL), dont les licences sont dans `lib/`.
+
+## Assistant IA
+
+- 12 thèmes prêts à l'emploi (Culte, Baptême, Noël, Pâques, Sainte-Cène, Mariage, Jeunesse…) qui marchent hors ligne.
+- Une IA (Cloudflare Workers AI, gratuite) propose 3 montages à partir d'une description. Code dans `worker/`.
+- Seule la description écrite est envoyée à l'IA, jamais les vidéos.
+
+## Musique
+
+Les ambiances (Paisible, Louange, Joyeux, Solennel, Noël) sont composées par l'appli en direct (Web Audio) : aucune œuvre existante, donc libres de droits.

@@ -35,26 +35,68 @@
       <p id="totalInfo" class="hint"></p>
     </section>
 
-    <!-- 2. Modèle -->
+    <!-- 2. Assistant -->
     <section class="card">
-      <h2><span class="num">2</span> Modèle</h2>
-      <div class="templates" id="templates">
-        <button type="button" data-tpl="recap" class="tpl active">🎬<span>Récap culte</span></button>
-        <button type="button" data-tpl="verset" class="tpl">📖<span>Verset</span></button>
-        <button type="button" data-tpl="louange" class="tpl">🎵<span>Louange</span></button>
-        <button type="button" data-tpl="simple" class="tpl">✨<span>Simple</span></button>
+      <h2><span class="num">2</span> Assistant</h2>
+      <p class="hint">Choisissez un thème : modèle, effets, musique et texte de publication sont réglés d'un coup.</p>
+      <div id="themeGrid" class="themes"></div>
+      <div class="ai-box">
+        <label class="field"><span>✨ Ou décrivez votre vidéo à l'IA</span>
+          <textarea id="aiPrompt" rows="2" maxlength="600" placeholder="Ex. Baptême de 3 jeunes ce dimanche, ambiance joyeuse et émouvante"></textarea>
+        </label>
+        <button type="button" id="btnAI" class="btn primary block">✨ Proposer avec l'IA</button>
+        <div id="aiResults" class="proposals"></div>
       </div>
+      <p id="aiMsg" class="msg" hidden></p>
+    </section>
+
+    <!-- 3. Modèle -->
+    <section class="card">
+      <h2><span class="num">3</span> Modèle et textes</h2>
+      <div class="chips" id="templates"></div>
       <label class="field"><span id="lblTitle">Titre</span>
         <input id="txtTitle" type="text" maxlength="80">
       </label>
       <label class="field"><span id="lblSub">Sous-titre</span>
-        <textarea id="txtSub" rows="2" maxlength="300"></textarea>
+        <textarea id="txtSub" rows="3" maxlength="300"></textarea>
       </label>
     </section>
 
-    <!-- 3. Identité -->
+    <!-- 4. Effets -->
+    <details class="card">
+      <summary><h2><span class="num">4</span> Effets</h2></summary>
+      <p class="label">Filtre</p>
+      <div class="chips" id="filterChips"></div>
+      <p id="filterNote" class="hint" hidden>Les filtres ne sont pas pris en charge par ce navigateur.</p>
+      <p class="label">Transition entre les vidéos</p>
+      <div class="chips" id="transitionChips"></div>
+      <p class="label">Animation du texte</p>
+      <div class="chips" id="textAnimChips"></div>
+      <label class="toggle"><input type="checkbox" id="motion"> Zoom lent sur les images (effet cinéma)</label>
+    </details>
+
+    <!-- 5. Musique -->
+    <details class="card">
+      <summary><h2><span class="num">5</span> Musique et son</h2></summary>
+      <p class="hint">Les ambiances sont composées par l'appli : <strong>100 % libres de droits</strong>, Instagram ne coupera pas le son.</p>
+      <div class="chips" id="moodChips"></div>
+      <div class="row">
+        <button type="button" id="btnListen" class="btn small" hidden>▶ Écouter 10 s</button>
+        <span id="musicName" class="hint"></span>
+      </div>
+      <input id="musicInput" type="file" accept="audio/*" hidden>
+      <label class="field"><span>Son des vidéos <output id="volClipOut">100 %</output></span>
+        <input id="volClip" type="range" min="0" max="100" value="100">
+      </label>
+      <label class="field"><span>Volume musique <output id="volMusicOut">60 %</output></span>
+        <input id="volMusic" type="range" min="0" max="100" value="60">
+      </label>
+      <p class="hint">Les chants de louange connus sont protégés par le droit d'auteur. Avec « Ma musique », utilisez seulement un morceau dont vous avez les droits.</p>
+    </details>
+
+    <!-- 6. Identité -->
     <details class="card" id="identity">
-      <summary><h2><span class="num">3</span> Identité de l'église</h2></summary>
+      <summary><h2><span class="num">6</span> Identité de l'église</h2></summary>
       <p class="hint">Enregistrée sur ce téléphone, à remplir une seule fois.</p>
       <label class="field"><span>Nom de l'église</span>
         <input id="txtChurch" type="text" maxlength="60" placeholder="Ex. Église de la Grâce">
@@ -77,27 +119,9 @@
       </div>
     </details>
 
-    <!-- 4. Musique -->
-    <details class="card">
-      <summary><h2><span class="num">4</span> Musique et son</h2></summary>
-      <div class="row">
-        <label class="btn small" for="musicInput">Choisir une musique…</label>
-        <span id="musicName" class="hint">Aucune</span>
-        <button type="button" id="musicClear" class="btn small ghost" hidden>Retirer</button>
-      </div>
-      <input id="musicInput" type="file" accept="audio/*" hidden>
-      <label class="field"><span>Son des vidéos <output id="volClipOut">100 %</output></span>
-        <input id="volClip" type="range" min="0" max="100" value="100">
-      </label>
-      <label class="field"><span>Volume musique <output id="volMusicOut">60 %</output></span>
-        <input id="volMusic" type="range" min="0" max="100" value="60">
-      </label>
-      <p class="hint">Utilisez une musique dont vous avez les droits, sinon Instagram ou Facebook peuvent couper le son.</p>
-    </details>
-
-    <!-- 5. Aperçu -->
+    <!-- 7. Aperçu -->
     <section class="card">
-      <h2><span class="num">5</span> Aperçu</h2>
+      <h2><span class="num">7</span> Aperçu</h2>
       <div class="preview-wrap">
         <canvas id="preview" width="540" height="960"></canvas>
         <div id="previewEmpty" class="preview-empty">Ajoutez une vidéo pour voir l'aperçu</div>
@@ -106,9 +130,12 @@
       <p id="scrubTime" class="hint center"></p>
     </section>
 
-    <!-- 6. Export -->
+    <!-- 8. Export -->
     <section class="card">
-      <h2><span class="num">6</span> Créer et partager</h2>
+      <h2><span class="num">8</span> Créer et partager</h2>
+      <label class="field"><span>Texte de la publication <button type="button" id="btnCopy" class="btn small ghost">Copier</button></span>
+        <textarea id="caption" rows="4" maxlength="2000" placeholder="Choisissez un thème ou demandez à l'IA, ou écrivez votre texte."></textarea>
+      </label>
       <button type="button" id="btnExport" class="btn primary block" disabled>Créer la vidéo</button>
       <div id="progressWrap" hidden>
         <div class="progress"><div id="progressBar"></div></div>
@@ -120,13 +147,14 @@
         <p id="resultInfo" class="hint center"></p>
         <button type="button" id="btnShare" class="btn primary block">Partager (WhatsApp, Instagram…)</button>
         <a id="btnDownload" class="btn block" download>Enregistrer sur le téléphone</a>
+        <p class="hint center">Le texte de publication est copié : collez-le dans Instagram ou Facebook.</p>
       </div>
       <p id="message" class="msg" hidden></p>
     </section>
 
     <footer class="foot">
-      <p>Tout se passe sur votre téléphone : aucune vidéo n'est envoyée sur Internet.</p>
-      <p>Prototype. Basé sur <a href="https://mediabunny.dev" target="_blank" rel="noopener">Mediabunny</a> (licences dans <code>lib/</code>).</p>
+      <p>Vos vidéos restent sur votre téléphone. Seule votre description est envoyée à l'IA.</p>
+      <p>Versets : Louis Segond 1910. Basé sur <a href="https://mediabunny.dev" target="_blank" rel="noopener">Mediabunny</a> (licences dans <code>lib/</code>).</p>
     </footer>
   </main>
 

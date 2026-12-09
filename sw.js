@@ -1,8 +1,8 @@
 // Service worker : l'appli fonctionne même avec une connexion faible.
 // Stratégie « réseau d'abord » pour récupérer les mises à jour, cache en secours.
-const CACHE = 'culte-studio-v1';
+const CACHE = 'culte-studio-v2';
 const SHELL = [
-  './', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
+  './', 'index.html', 'style.css', 'app.js', 'music.js', 'themes.js', 'manifest.webmanifest',
   'lib/mediabunny.min.mjs', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

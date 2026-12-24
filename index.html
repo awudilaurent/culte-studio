@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Culte Studio">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=5">
   <script type="importmap">
     { "imports": { "mediabunny": "./lib/mediabunny.min.mjs" } }
   </script>
@@ -21,82 +21,40 @@
 <body>
   <header class="top">
     <h1>Culte Studio</h1>
-    <p class="tag">Vos rushes iPhone et Android → une story prête à partager</p>
+    <p class="tag">Vos vidéos et photos → une story prête à partager</p>
+    <ol id="steps" class="steps easy-only"><li>Choisir</li><li>Regarder</li><li>Partager</li></ol>
+    <button type="button" id="btnMode" class="btn small ghost">⚙️ Personnaliser</button>
   </header>
 
   <main>
-    <!-- 1. Vidéos -->
-    <section class="card">
-      <h2><span class="num">1</span> Vidéos</h2>
-      <label class="btn primary block" for="fileInput">＋ Ajouter des vidéos</label>
-      <input id="fileInput" type="file" accept="video/*,.mov,.mp4,.m4v" multiple hidden>
-      <p class="hint">MOV ou MP4, iPhone ou Android : tout est remis au même format (vertical 1080×1920).</p>
-      <ul id="clipList" class="clips"></ul>
-      <p id="totalInfo" class="hint"></p>
+    <!-- Vidéos et photos -->
+    <section class="card" data-easy="1">
+      <h2>Vos vidéos et photos</h2>
+      <label class="btn primary block" for="fileInput">＋ Ajouter</label>
+      <input id="fileInput" type="file" accept="video/*,image/*,.mov,.mp4,.m4v" multiple hidden>
+      <div id="thumbs" class="thumbs"></div>
+      <p id="importErr" class="msg" hidden></p>
+      <p class="hint">iPhone ou Android, MOV ou MP4 : tout est remis au même format.</p>
     </section>
 
-    <!-- 2. Assistant -->
-    <section class="card">
-      <h2><span class="num">2</span> Assistant</h2>
+    <!-- Assistant -->
+    <section class="card" data-easy="1">
+      <h2>Le thème</h2>
       <p class="hint">Choisissez un thème : modèle, effets, musique et texte de publication sont réglés d'un coup.</p>
       <div id="themeGrid" class="themes"></div>
-      <div class="ai-box">
-        <label class="field"><span>✨ Ou décrivez votre vidéo à l'IA</span>
+      <details class="ai-box"><summary>✨ Ou décrire ma vidéo à l'IA</summary>
+        <label class="field"><span>Votre vidéo en quelques mots</span>
           <textarea id="aiPrompt" rows="2" maxlength="600" placeholder="Ex. Baptême de 3 jeunes ce dimanche, ambiance joyeuse et émouvante"></textarea>
         </label>
         <button type="button" id="btnAI" class="btn primary block">✨ Proposer avec l'IA</button>
         <div id="aiResults" class="proposals"></div>
-      </div>
+      </details>
       <p id="aiMsg" class="msg" hidden></p>
     </section>
 
-    <!-- 3. Modèle -->
-    <section class="card">
-      <h2><span class="num">3</span> Modèle et textes</h2>
-      <div class="chips" id="templates"></div>
-      <label class="field"><span id="lblTitle">Titre</span>
-        <input id="txtTitle" type="text" maxlength="80">
-      </label>
-      <label class="field"><span id="lblSub">Sous-titre</span>
-        <textarea id="txtSub" rows="3" maxlength="300"></textarea>
-      </label>
-    </section>
-
-    <!-- 4. Effets -->
-    <details class="card">
-      <summary><h2><span class="num">4</span> Effets</h2></summary>
-      <p class="label">Filtre</p>
-      <div class="chips" id="filterChips"></div>
-      <p id="filterNote" class="hint" hidden>Les filtres ne sont pas pris en charge par ce navigateur.</p>
-      <p class="label">Transition entre les vidéos</p>
-      <div class="chips" id="transitionChips"></div>
-      <p class="label">Animation du texte</p>
-      <div class="chips" id="textAnimChips"></div>
-      <label class="toggle"><input type="checkbox" id="motion"> Zoom lent sur les images (effet cinéma)</label>
-    </details>
-
-    <!-- 5. Musique -->
-    <details class="card">
-      <summary><h2><span class="num">5</span> Musique et son</h2></summary>
-      <p class="hint">Les ambiances sont composées par l'appli : <strong>100 % libres de droits</strong>, Instagram ne coupera pas le son.</p>
-      <div class="chips" id="moodChips"></div>
-      <div class="row">
-        <button type="button" id="btnListen" class="btn small" hidden>▶ Écouter 10 s</button>
-        <span id="musicName" class="hint"></span>
-      </div>
-      <input id="musicInput" type="file" accept="audio/*" hidden>
-      <label class="field"><span>Son des vidéos <output id="volClipOut">100 %</output></span>
-        <input id="volClip" type="range" min="0" max="100" value="100">
-      </label>
-      <label class="field"><span>Volume musique <output id="volMusicOut">60 %</output></span>
-        <input id="volMusic" type="range" min="0" max="100" value="60">
-      </label>
-      <p class="hint">Les chants de louange connus sont protégés par le droit d'auteur. Avec « Ma musique », utilisez seulement un morceau dont vous avez les droits.</p>
-    </details>
-
-    <!-- 6. Identité -->
-    <details class="card" id="identity">
-      <summary><h2><span class="num">6</span> Identité de l'église</h2></summary>
+    <!-- Identité -->
+    <details class="card" id="identity" data-easy="1">
+      <summary><h2>Identité de l'église</h2></summary>
       <p class="hint">Enregistrée sur ce téléphone, à remplir une seule fois.</p>
       <label class="field"><span>Nom de l'église</span>
         <input id="txtChurch" type="text" maxlength="60" placeholder="Ex. Église de la Grâce">
@@ -119,20 +77,87 @@
       </div>
     </details>
 
-    <!-- 7. Aperçu -->
-    <section class="card">
-      <h2><span class="num">7</span> Aperçu</h2>
+    <!-- Montage automatique -->
+    <section class="card" data-easy="1">
+      <h2>La durée</h2>
+      <div class="chips" id="durationChips"></div>
+      <button type="button" id="btnAuto" class="btn primary block" disabled>⚡ Créer mon montage</button>
+      <p class="hint">L'appli garde le passage le plus net et le plus vivant de chaque vidéo.</p>
+      <p id="autoMsg" class="msg" hidden></p>
+    </section>
+
+    <!-- Aperçu -->
+    <section class="card" id="previewCard" data-easy="2">
+      <h2>Votre montage</h2>
       <div class="preview-wrap">
         <canvas id="preview" width="540" height="960"></canvas>
         <div id="previewEmpty" class="preview-empty">Ajoutez une vidéo pour voir l'aperçu</div>
+        <button type="button" id="btnPlay" class="play" aria-label="Lire" hidden>▶</button>
+        <div id="playWait" class="preview-empty wait" hidden>Préparation…</div>
       </div>
       <input id="scrub" type="range" min="0" max="1000" value="80" aria-label="Position dans la vidéo">
       <p id="scrubTime" class="hint center"></p>
+      <p id="playMsg" class="msg" hidden></p>
+      <button type="button" id="btnOther" class="btn block">🔄 Autre version</button>
+      <button type="button" id="btnNext" class="btn primary block easy-only">C'est bon, créer la vidéo →</button>
+      <button type="button" id="btnBack1" class="btn small ghost block easy-only">← Changer les vidéos ou le thème</button>
     </section>
 
-    <!-- 8. Export -->
-    <section class="card">
-      <h2><span class="num">8</span> Créer et partager</h2>
+    <!-- Modèle -->
+    <section class="card" data-easy="2">
+      <h2>Les textes</h2>
+      <div class="chips pro" id="templates"></div>
+      <label class="field"><span id="lblTitle">Titre</span>
+        <input id="txtTitle" type="text" maxlength="80">
+      </label>
+      <label class="field"><span id="lblSub">Sous-titre</span>
+        <textarea id="txtSub" rows="3" maxlength="300"></textarea>
+      </label>
+    </section>
+
+    <!-- Passages -->
+    <details class="card" data-easy="2" open>
+      <summary><h2>Les passages gardés</h2></summary>
+      <p class="hint">Glissez les bords jaunes pour couper, le milieu pour déplacer.</p>
+      <ul id="clipList" class="clips"></ul>
+      <p id="totalInfo" class="hint"></p>
+    </details>
+
+    <!-- Effets -->
+    <details class="card">
+      <summary><h2>Effets</h2></summary>
+      <p class="label">Filtre</p>
+      <div class="chips" id="filterChips"></div>
+      <p id="filterNote" class="hint" hidden>Les filtres ne sont pas pris en charge par ce navigateur.</p>
+      <p class="label">Transition entre les vidéos</p>
+      <div class="chips" id="transitionChips"></div>
+      <p class="label">Animation du texte</p>
+      <div class="chips" id="textAnimChips"></div>
+      <label class="toggle"><input type="checkbox" id="motion"> Zoom lent sur les images (effet cinéma)</label>
+    </details>
+
+    <!-- Musique -->
+    <details class="card">
+      <summary><h2>Musique et son</h2></summary>
+      <p class="hint">Les ambiances sont composées par l'appli : <strong>100 % libres de droits</strong>, Instagram ne coupera pas le son.</p>
+      <div class="chips" id="moodChips"></div>
+      <div class="row">
+        <button type="button" id="btnListen" class="btn small" hidden>▶ Écouter 10 s</button>
+        <span id="musicName" class="hint"></span>
+      </div>
+      <input id="musicInput" type="file" accept="audio/*" hidden>
+      <label class="field"><span>Son des vidéos <output id="volClipOut">100 %</output></span>
+        <input id="volClip" type="range" min="0" max="100" value="100">
+      </label>
+      <label class="field"><span>Volume musique <output id="volMusicOut">60 %</output></span>
+        <input id="volMusic" type="range" min="0" max="100" value="60">
+      </label>
+      <p class="hint">Les chants de louange connus sont protégés par le droit d'auteur. Avec « Ma musique », utilisez seulement un morceau dont vous avez les droits.</p>
+    </details>
+
+    <!-- Export -->
+    <section class="card" data-easy="3">
+      <h2>Créer et partager</h2>
       <label class="field"><span>Texte de la publication <button type="button" id="btnCopy" class="btn small ghost">Copier</button></span>
         <textarea id="caption" rows="4" maxlength="2000" placeholder="Choisissez un thème ou demandez à l'IA, ou écrivez votre texte."></textarea>
       </label>
@@ -150,6 +175,7 @@
         <p class="hint center">Le texte de publication est copié : collez-le dans Instagram ou Facebook.</p>
       </div>
       <p id="message" class="msg" hidden></p>
+      <button type="button" id="btnBack2" class="btn small ghost block easy-only">← Revenir au montage</button>
     </section>
 
     <footer class="foot">
@@ -158,6 +184,6 @@
     </footer>
   </main>
 
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=5"></script>
 </body>
 </html>

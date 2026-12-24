@@ -169,6 +169,34 @@ export function scheduleMusic(ctx, dest, mood, start, duration) {
   return master;
 }
 
+const loops = new Map();
+
+/**
+ * Compose une boucle de 4 mesures, une seule fois par ambiance (gardée en mémoire).
+ * La résonance de la fin est reportée sur le début : le raccord ne s'entend pas.
+ */
+export function musicLoop(mood) {
+  if (!loops.has(mood)) {
+    const job = (async () => {
+      const rate = 24000, tail = 4;
+      const len = Math.round((PROG[mood] || PROG.paisible).chords.length * 4 * 60 / PROG[mood].bpm * rate);
+      const oc = new OfflineAudioContext(2, len + tail * rate, rate);
+      scheduleMusic(oc, oc.destination, mood, 0, len / rate - 0.001);
+      const full = await oc.startRendering();
+      const loop = new AudioBuffer({ numberOfChannels: 2, length: len, sampleRate: rate });
+      for (let ch = 0; ch < 2; ch++) {
+        const src = full.getChannelData(ch), dst = loop.getChannelData(ch);
+        dst.set(src.subarray(0, len));
+        for (let i = len; i < src.length; i++) dst[i - len] += src[i];
+      }
+      return loop;
+    })();
+    job.catch(() => loops.delete(mood));
+    loops.set(mood, job);
+  }
+  return loops.get(mood);
+}
+
 let liveCtx = null, liveStop = null;
 
 /** Écoute d'un extrait de 10 s. Renvoie false si on a arrêté une écoute en cours. */

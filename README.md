@@ -31,3 +31,9 @@ Site statique (GitHub Pages), sans serveur. Basé sur [Mediabunny](https://media
 ## Musique
 
 Les ambiances (Paisible, Louange, Joyeux, Solennel, Noël) sont composées par l'appli en direct (Web Audio) : aucune œuvre existante, donc libres de droits.
+
+## Mode Facile et mode Personnaliser
+
+- **Facile** (par défaut) : Choisir → Regarder → Partager. Le montage est fait automatiquement en 15, 30 ou 60 s, à partir des vidéos et des photos.
+- **Personnaliser** : tous les réglages (modèle, effets, musique, volumes).
+- Le montage automatique (`montage.js`) note la netteté, le mouvement et la lumière, directement sur le téléphone. Il ne comprend pas les paroles : à vérifier pour une prédication.

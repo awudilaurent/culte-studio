@@ -4,8 +4,9 @@ import {
   Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource,
   QUALITY_HIGH, canEncodeVideo, canEncodeAudio,
 } from 'mediabunny';
-import { MOODS, scheduleMusic, previewMusic } from './music.js';
-import { THEMES, FILTERS, TRANSITIONS, TEXT_ANIMS } from './themes.js';
+import { MOODS, musicLoop, previewMusic } from './music.js?v=5';
+import { THEMES, FILTERS, TRANSITIONS, TEXT_ANIMS } from './themes.js?v=5';
+import { analyse, plan } from './montage.js?v=5';
 
 const AI_URL = 'https://culte-studio-ia.culte-ai-worker.workers.dev/suggest';
 const W = 1080, H = 1920, FPS = 30;
@@ -39,6 +40,12 @@ const state = {
   volClip: 1,
   volMusic: 0.6,
   caption: '',
+  easy: localStorage.getItem('cs-mode') !== 'pro',
+  step: 1,
+  target: 30,        // durée visée par le montage automatique
+  version: 0,        // numéro de la version proposée
+  baseLook: null,    // effets du thème, avant « Autre version »
+  busy: false,
   exporting: false,
   cancel: false,
   resultUrl: null,
@@ -81,7 +88,7 @@ function timeline() {
   const segs = [];
   let frames = 0;
   for (const c of state.clips) {
-    if (c.error || !c.ready) continue;
+    if (c.error || !c.ready || c.off) continue;
     const n = Math.max(1, Math.round((c.out - c.in) * FPS));
     segs.push({ clip: c, index: segs.length, startFrame: frames, frames: n, start: frames / FPS, dur: n / FPS });
     frames += n;
@@ -104,7 +111,7 @@ function vignette(ctx, strength) {
 function drawBase(ctx, img, seg, lt) {
   const st = state.style;
   let scale = 1, dx = 0;
-  if (st.motion) {
+  if (st.motion || seg.clip.photo) {   // une photo bouge toujours un peu
     const p = clamp(lt / seg.dur);
     scale *= seg.index % 2 ? 1.1 - 0.1 * p : 1 + 0.1 * p;   // zoom avant / arrière en alternance
   }
@@ -333,34 +340,73 @@ function drawOverlay(ctx, t, tl) {
   ctx.restore();
 }
 
-// ---------- Import des vidéos ----------
+// ---------- Import des vidéos et photos ----------
+const isPhoto = (f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name || '');
+
+function coverCanvas(img, w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const r = Math.max(w / img.width, h / img.height);
+  c.getContext('2d').drawImage(img, (w - img.width * r) / 2, (h - img.height * r) / 2, img.width * r, img.height * r);
+  return c;
+}
+
+async function loadPhoto(clip) {
+  const url = URL.createObjectURL(clip.file);
+  try {
+    const img = await loadImage(url).catch(() => {
+      throw new Error('Photo illisible sur ce navigateur. Convertissez-la en JPEG.');
+    });
+    clip.photo = coverCanvas(img, W, H);
+    clip.res = `${img.width}×${img.height}`;
+  } finally { URL.revokeObjectURL(url); }
+  clip.duration = 10; clip.in = 0; clip.out = 3;
+  clip.thumb = await canvasToUrl(coverCanvas(clip.photo, 128, 200));
+}
+
+async function loadVideo(clip) {
+  const input = new Input({ source: new BlobSource(clip.file), formats: ALL_FORMATS });
+  if (!(await input.canRead())) throw new Error('Ce fichier n\u2019est pas une vidéo lisible.');
+  const vtrack = await input.getPrimaryVideoTrack();
+  if (!vtrack) throw new Error('Pas de piste vidéo dans ce fichier.');
+  if (!(await vtrack.canDecode())) {
+    throw new Error(`Format « ${vtrack.codec || 'inconnu'} » illisible sur ce navigateur. Sur iPhone, réglez Appareil photo > Formats > « Le plus compatible ».`);
+  }
+  const atrack = await input.getPrimaryAudioTrack();
+  const t0 = (await vtrack.getFirstTimestampOrNull()) ?? 0;
+  const duration = Math.max(0.1, (await vtrack.computeDuration()) - t0);
+  Object.assign(clip, {
+    input, vtrack, t0, duration,
+    atrack: atrack && (await atrack.canDecode()) ? atrack : null,
+    in: 0, out: Math.min(duration, 8),
+    res: `${vtrack.displayWidth}×${vtrack.displayHeight}`,
+    codec: vtrack.codec,
+    previewSink: new CanvasSink(vtrack, { width: 540, height: 960, fit: 'cover' }),
+  });
+  // Bande d'images pour couper au doigt.
+  const N = 8, strip = document.createElement('canvas');
+  strip.width = N * 54; strip.height = 96;
+  const sctx = strip.getContext('2d');
+  const sink = new CanvasSink(vtrack, { width: 128, height: 200, fit: 'cover' });
+  let i = 0;
+  for await (const wc of sink.canvasesAtTimestamps(Array.from({ length: N }, (_, k) => t0 + (k + 0.5) * duration / N))) {
+    if (wc) {
+      sctx.drawImage(wc.canvas, 0, 8, 128, 184, i * 54, 0, 54, 96);
+      if (!clip.thumb || i === 2) clip.thumb = await canvasToUrl(wc.canvas);
+    }
+    i++;
+  }
+  clip.strip = strip.toDataURL('image/jpeg', 0.6);
+}
+
 async function addFiles(files) {
-  showMsg('');
-  for (const file of files) {
-    const clip = { id: nextId++, file, name: file.name || 'video', ready: false, error: null, in: 0, out: 0, duration: 0 };
-    state.clips.push(clip);
-    renderClips();
+  showMsg(''); showMsg('', false, 'autoMsg');
+  const added = files.map((file) => ({ id: nextId++, file, name: file.name || 'vidéo', ready: false, error: null, in: 0, out: 0, duration: 0 }));
+  state.clips.push(...added);
+  renderClips();
+  for (const clip of added) {
     try {
-      const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
-      const vtrack = await input.getPrimaryVideoTrack();
-      if (!vtrack) throw new Error('Pas de piste vidéo dans ce fichier.');
-      if (!(await vtrack.canDecode())) {
-        throw new Error(`Format « ${vtrack.codec || 'inconnu'} » illisible sur ce navigateur. Sur iPhone, réglez Appareil photo > Formats > « Le plus compatible ».`);
-      }
-      const atrack = await input.getPrimaryAudioTrack();
-      const t0 = (await vtrack.getFirstTimestampOrNull()) ?? 0;
-      const duration = Math.max(0.1, (await vtrack.computeDuration()) - t0);
-      Object.assign(clip, {
-        input, vtrack, t0, duration,
-        atrack: atrack && (await atrack.canDecode()) ? atrack : null,
-        in: 0, out: Math.min(duration, 8),
-        res: `${vtrack.displayWidth}×${vtrack.displayHeight}`,
-        codec: vtrack.codec,
-        previewSink: new CanvasSink(vtrack, { width: 540, height: 960, fit: 'cover' }),
-      });
-      const thumbSink = new CanvasSink(vtrack, { width: 128, height: 200, fit: 'cover' });
-      const wc = await thumbSink.getCanvas(t0 + Math.min(1, duration / 2));
-      if (wc) clip.thumb = await canvasToUrl(wc.canvas);
+      await (isPhoto(clip.file) ? loadPhoto(clip) : loadVideo(clip));
       clip.ready = true;
     } catch (e) {
       console.error(e);
@@ -369,28 +415,34 @@ async function addFiles(files) {
     renderClips();
     refreshPreview();
   }
+  // Prend de l'avance pendant que la personne choisit son thème.
+  for (const clip of added) if (clip.ready && state.clips.includes(clip)) await analyse(clip);
 }
 
 function renderClips() {
+  renderThumbs();
   const ul = $('clipList');
   ul.innerHTML = '';
   state.clips.forEach((c, i) => {
     const li = document.createElement('li');
-    li.className = 'clip';
-    const thumb = c.thumb ? `<img src="${c.thumb}" alt="">` : '<div class="ph"></div>';
-    let body;
-    if (c.error) body = '<div class="name"></div><div class="err"></div>';
-    else if (!c.ready) body = '<div class="name"></div><div class="meta">Analyse…</div>';
-    else body = `<div class="name"></div>
-      <div class="meta">${fmt1(c.duration)} s · ${c.res} · ${c.codec}${c.atrack ? '' : ' · sans son'}</div>
-      <div class="trim">De <input type="number" inputmode="decimal" step="0.1" min="0" data-k="in" value="${fmt1(c.in)}">
-        à <input type="number" inputmode="decimal" step="0.1" min="0" data-k="out" value="${fmt1(c.out)}"> s</div>`;
-    li.innerHTML = `${thumb}<div>${body}</div>
+    li.className = 'clip' + (c.off ? ' off' : '');
+    let body = '';
+    if (c.error) body = '<div class="err"></div>';
+    else if (!c.ready) body = '<div class="meta">Analyse…</div>';
+    else {
+      body = `<div class="meta"><span class="len"></span>${c.photo ? ' · photo' : ` sur ${fmt1(c.duration)} s${c.atrack ? '' : ' · sans son'}`}</div>
+        <div class="trim pro">De <input type="number" inputmode="decimal" step="0.1" min="0" data-k="in" aria-label="Début" value="${fmt1(c.in)}">
+        à <input type="number" inputmode="decimal" step="0.1" min="0" data-k="out" aria-label="Fin" value="${fmt1(c.out)}"> s</div>
+        ${c.off ? '<button type="button" class="btn small" data-op="on">Remettre dans la vidéo</button>' : ''}`;
+    }
+    li.innerHTML = `<canvas class="cv" width="128" height="200"></canvas><div><div class="name"></div>${body}</div>
       <div class="ops">
-        <button type="button" data-op="up" aria-label="Monter" ${i === 0 ? 'disabled' : ''}>↑</button>
-        <button type="button" data-op="down" aria-label="Descendre" ${i === state.clips.length - 1 ? 'disabled' : ''}>↓</button>
+        <button type="button" data-op="up" aria-label="Avancer" ${i === 0 ? 'disabled' : ''}>↑</button>
+        <button type="button" data-op="down" aria-label="Reculer" ${i === state.clips.length - 1 ? 'disabled' : ''}>↓</button>
         <button type="button" data-op="del" aria-label="Supprimer">✕</button>
       </div>`;
+    const cv = li.querySelector('.cv');
+    if (c.thumb) loadImage(c.thumb).then((im) => cv.getContext('2d').drawImage(im, 0, 0, 128, 200)).catch(() => {});
     li.querySelector('.name').textContent = c.name;
     if (c.error) li.querySelector('.err').textContent = c.error;
     li.querySelectorAll('button[data-op]').forEach((b) => b.addEventListener('click', () => clipOp(c, b.dataset.op)));
@@ -401,19 +453,95 @@ function renderClips() {
       else c.out = clamp(v, c.in + 0.3, c.duration);
       renderClips(); refreshPreview();
     }));
+    if (c.ready && !c.off) li.appendChild(trimBar(c, li));
     ul.appendChild(li);
   });
   const tl = timeline();
   const ready = tl.segs.length > 0;
   $('btnExport').disabled = !ready || state.exporting;
+  $('btnAuto').disabled = state.busy || !state.clips.some((c) => c.ready) || state.clips.some((c) => !c.ready && !c.error);
   $('previewEmpty').hidden = ready;
+  $('btnPlay').hidden = !ready || player.on;
   $('totalInfo').textContent = ready
     ? `Durée finale : ${fmt1(tl.total)} s${tl.total > 60 ? ' : attention, une story Instagram dure 60 s maximum.' : ''}`
     : '';
 }
 
+function renderThumbs() {
+  const box = $('thumbs');
+  box.innerHTML = '';
+  for (const c of state.clips) {
+    const d = document.createElement('div');
+    d.className = 'thumb' + (c.error ? ' bad' : '');
+    if (c.thumb) d.style.backgroundImage = `url(${c.thumb})`;
+    d.innerHTML = `<span>${c.error ? '⚠️' : !c.ready ? '…' : c.photo ? '📷' : fmt1(c.duration) + ' s'}</span><button type="button" aria-label="Retirer">✕</button>`;
+    d.querySelector('button').addEventListener('click', () => clipOp(c, 'del'));
+    box.appendChild(d);
+  }
+  const bad = state.clips.filter((c) => c.error);
+  $('importErr').hidden = !bad.length;
+  $('importErr').textContent = bad.map((c) => `${c.name} : ${c.error}`).join('\n');
+}
+
+/** Bande à deux poignées ; glisser le milieu déplace le passage entier. */
+function trimBar(c, li) {
+  const bar = document.createElement('div');
+  bar.className = 'strip' + (c.photo ? ' photo' : '');
+  if (c.strip) bar.style.backgroundImage = `url(${c.strip})`;
+  bar.innerHTML = '<div class="sel"><i data-h="in"></i><i data-h="out"></i></div>';
+  const sel = bar.firstChild;
+  const paintSel = () => {
+    sel.style.left = `${c.in / c.duration * 100}%`;
+    sel.style.width = `${(c.out - c.in) / c.duration * 100}%`;
+    li.querySelector('.len').textContent = `${fmt1(c.out - c.in)} s gardées`;
+  };
+  paintSel();
+  // Montre l'image exacte de la coupe pendant le geste.
+  let busy = false, want = null;
+  const show = async (t) => {
+    want = t;
+    if (busy || c.photo) return;
+    busy = true;
+    try {
+      while (want !== null) {
+        const x = want; want = null;
+        const wc = await c.previewSink.getCanvas(c.t0 + clamp(x, 0, c.duration - 0.05));
+        if (wc) li.querySelector('.cv').getContext('2d').drawImage(wc.canvas, 0, 8, 540, 844, 0, 0, 128, 200);
+      }
+    } catch (e) { console.warn(e); }
+    busy = false;
+  };
+  sel.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    stopPlay();
+    const h = e.target.dataset.h || 'move';
+    const x0 = e.clientX, a = c.in, b = c.out, w = bar.clientWidth;
+    sel.setPointerCapture(e.pointerId);
+    const move = (ev) => {
+      const d = (ev.clientX - x0) / w * c.duration;
+      if (h === 'in') c.in = clamp(a + d, 0, b - 0.3);
+      else if (h === 'out') c.out = clamp(b + d, a + 0.3, c.duration);
+      else { c.in = clamp(a + d, 0, c.duration - (b - a)); c.out = c.in + (b - a); }
+      paintSel();
+      show(h === 'out' ? c.out : c.in);
+    };
+    const end = () => {
+      sel.removeEventListener('pointermove', move);
+      sel.removeEventListener('pointerup', end);
+      sel.removeEventListener('pointercancel', end);
+      renderClips(); refreshPreview();
+    };
+    sel.addEventListener('pointermove', move);
+    sel.addEventListener('pointerup', end);
+    sel.addEventListener('pointercancel', end);
+  });
+  return bar;
+}
+
 function clipOp(c, op) {
   const i = state.clips.indexOf(c);
+  if (i < 0) return;
+  if (op === 'on') c.off = false;
   if (op === 'del') state.clips.splice(i, 1);
   if (op === 'up' && i > 0) [state.clips[i - 1], state.clips[i]] = [state.clips[i], state.clips[i - 1]];
   if (op === 'down' && i < state.clips.length - 1) [state.clips[i + 1], state.clips[i]] = [state.clips[i], state.clips[i + 1]];
@@ -423,8 +551,21 @@ function clipOp(c, op) {
 // ---------- Aperçu ----------
 const pctx = $('preview').getContext('2d');
 let previewBusy = false, previewAgain = false;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Peint une image de la vidéo finale dans l'aperçu (540×960). */
+function paint(img, seg, lt, t, tl) {
+  pctx.setTransform(1, 0, 0, 1, 0, 0);
+  pctx.fillStyle = '#000'; pctx.fillRect(0, 0, 540, 960);
+  pctx.setTransform(0.5, 0, 0, 0.5, 0, 0);
+  if (img) drawBase(pctx, img, seg, lt);
+  drawOverlay(pctx, t, tl);
+}
+
+function showTime(t, total) { $('scrubTime').textContent = `${fmt1(t)} s / ${fmt1(total)} s`; }
 
 async function refreshPreview() {
+  stopPlay();
   if (previewBusy) { previewAgain = true; return; }
   previewBusy = true;
   try {
@@ -433,21 +574,118 @@ async function refreshPreview() {
       const tl = timeline();
       if (!tl.segs.length) { pctx.setTransform(1, 0, 0, 1, 0, 0); pctx.clearRect(0, 0, 540, 960); $('scrubTime').textContent = ''; break; }
       const t = ($('scrub').value / 1000) * tl.total;
-      $('scrubTime').textContent = `${fmt1(t)} s / ${fmt1(tl.total)} s`;
+      showTime(t, tl.total);
       const seg = tl.segs.find((s) => t >= s.start && t < s.start + s.dur);
-      pctx.setTransform(1, 0, 0, 1, 0, 0);
-      pctx.fillStyle = '#000'; pctx.fillRect(0, 0, 540, 960);
-      pctx.setTransform(0.5, 0, 0, 0.5, 0, 0);
+      let img = null, lt = 0;
       if (seg) {
         const c = seg.clip;
-        const lt = t - seg.start;
-        const wc = await c.previewSink.getCanvas(c.t0 + c.in + lt);
-        if (wc) drawBase(pctx, wc.canvas, seg, lt);
+        lt = t - seg.start;
+        img = c.photo || (await c.previewSink.getCanvas(c.t0 + c.in + lt))?.canvas;
       }
-      drawOverlay(pctx, t, tl);
+      if (!player.on) paint(img, seg, lt, t, tl);
     } while (previewAgain);
   } catch (e) { console.error(e); }
   previewBusy = false;
+}
+
+// ---------- Lecture de l'aperçu (image + son) ----------
+const player = { on: false, token: 0, ctx: null, src: null };
+
+function stopPlay() {
+  player.token++;
+  if (!player.on) return;
+  player.on = false;
+  try { player.src?.stop(); } catch { /* déjà arrêté */ }
+  player.src = null;
+  $('btnPlay').hidden = !timeline().segs.length;
+  $('playWait').hidden = true;
+}
+
+async function play(from = 0) {
+  stopPlay();
+  const tl = timeline();
+  if (!tl.segs.length || state.exporting) return;
+  const tok = player.token;
+  const alive = () => tok === player.token;
+  player.on = true;
+  $('btnPlay').hidden = true;
+  $('playWait').hidden = false;
+  // À faire tout de suite, pendant le geste : sinon l'iPhone bloque le son.
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* facultatif */ }
+  const ac = (player.ctx ??= new AudioContext());
+  const resumed = ac.resume().catch(() => {});
+  try {
+    state.cancel = false;
+    const mix = await getMix(tl);
+    await Promise.race([resumed, sleep(400)]);
+    if (!alive()) return;
+
+    const queue = [];
+    let clock = null;      // fonction donnant le temps de lecture, une fois démarrée
+    const produce = async () => {
+      for (const seg of tl.segs) {
+        let at = Math.max(0, from - seg.start);
+        const c = seg.clip;
+        if (at >= seg.dur) continue;
+        if (c.photo) { queue.push({ seg, time: seg.start + at, img: c.photo }); continue; }
+        const base = c.t0 + c.in;
+        while (alive() && at < seg.dur) {
+          let late = false;
+          const sink = new CanvasSink(c.vtrack, { width: 540, height: 960, fit: 'cover', poolSize: 8 });
+          for await (const wc of sink.canvases(base + at, base + seg.dur)) {
+            const time = seg.start + Math.max(at, wc.timestamp - base);
+            // Téléphone trop lent : on saute en avant pour rester calé sur le son.
+            if (clock && clock() - time > 0.8) { at = clock() + 0.3 - seg.start; late = true; break; }
+            queue.push({ seg, time, img: wc.canvas });
+            while (alive() && queue.length >= 4) await sleep(6);
+            if (!alive()) return;
+          }
+          if (!late) break;
+        }
+        if (!alive()) return;
+      }
+    };
+    produce().catch((e) => console.error('Lecture', e));
+    for (let i = 0; i < 150 && !queue.length && alive() && from < tl.clipFrames / FPS; i++) await sleep(20);
+    if (!alive()) return;
+
+    const useAudio = ac.state === 'running';
+    const now = () => (useAudio ? ac.currentTime : performance.now() / 1000);
+    const t0 = now() + 0.03;
+    if (mix && useAudio) {
+      const src = ac.createBufferSource();
+      src.buffer = mix; src.connect(ac.destination); src.start(t0, from);
+      player.src = src;
+    }
+    clock = () => Math.max(from, from + now() - t0);
+    $('playWait').hidden = true;
+    let cur = null;
+    const loop = () => {
+      if (!alive()) return;
+      const t = clock();
+      if (t >= tl.total) { stopPlay(); $('scrub').value = 80; refreshPreview(); return; }
+      while (queue.length && queue[0].time <= t) cur = queue.shift();
+      const inClips = t < tl.clipFrames / FPS;
+      paint(inClips && cur ? cur.img : null, cur?.seg, cur ? clamp(t - cur.seg.start, 0, cur.seg.dur) : 0, t, tl);
+      $('scrub').value = t / tl.total * 1000;
+      showTime(t, tl.total);
+      requestAnimationFrame(loop);
+    };
+    loop();
+  } catch (e) {
+    if (!alive()) return;
+    console.error(e);
+    stopPlay();
+    showMsg('Lecture impossible : ' + (e.message || e), false, 'playMsg');
+  }
+}
+
+/** Le mixage est gardé en mémoire tant que le montage ne change pas. */
+let mixCache = { key: null, buf: null };
+async function getMix(tl, onStep) {
+  const key = JSON.stringify([tl.total, tl.segs.map((s) => [s.clip.id, s.clip.in, s.start, s.dur]), state.mood, state.music && [state.music.name, state.music.size], state.volClip, state.volMusic]);
+  if (mixCache.key !== key) mixCache = { key, buf: await mixAudio(tl, onStep) };
+  return mixCache.buf;
 }
 
 // ---------- Son : mixage des vidéos + musique ----------
@@ -493,14 +731,10 @@ async function mixAudio(tl, onStep) {
     g.gain.setValueAtTime(v, total - fadeOut);
     g.gain.linearRampToValueAtTime(0, total);
     g.connect(oc.destination);
-    if (state.mood) {
-      scheduleMusic(oc, g, state.mood, 0, total);
-    } else {
-      const buf = await oc.decodeAudioData(await state.music.arrayBuffer());
-      const src = oc.createBufferSource();
-      src.buffer = buf; src.loop = true;
-      src.connect(g); src.start(0); src.stop(total);
-    }
+    const src = oc.createBufferSource();
+    src.buffer = state.mood ? await musicLoop(state.mood) : await oc.decodeAudioData(await state.music.arrayBuffer());
+    src.loop = true;
+    src.connect(g); src.start(0); src.stop(total);
   }
   onStep?.('Mixage du son…');
   return oc.startRendering();
@@ -524,6 +758,7 @@ function setProgress(p, text) {
 }
 
 async function exportVideo() {
+  stopPlay();
   const tl = timeline();
   if (!tl.segs.length || state.exporting) return;
   state.exporting = true; state.cancel = false;
@@ -540,7 +775,7 @@ async function exportVideo() {
     if (!(await canEncodeVideo('avc', { width: W, height: H }))) {
       throw new Error('Ce navigateur ne sait pas créer de MP4 (H.264). Utilisez Chrome (Android) ou Safari (iPhone) à jour.');
     }
-    const mixed = await mixAudio(tl, (s) => setProgress(0, s));
+    const mixed = await getMix(tl, (s) => setProgress(0, s));
     const audioCodec = mixed ? await pickAudioCodec() : null;
 
     const canvas = document.createElement('canvas');
@@ -567,6 +802,15 @@ async function exportVideo() {
 
     for (const seg of tl.segs) {
       const c = seg.clip;
+      if (c.photo) {
+        for (let i = 0; i < seg.frames; i++) {
+          if (state.cancel) throw new DOMException('Annulé', 'AbortError');
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          drawBase(ctx, c.photo, seg, i / FPS);
+          await tick();
+        }
+        continue;
+      }
       const sink = new CanvasSink(c.vtrack, { width: W, height: H, fit: 'cover', poolSize: 3 });
       const start = c.t0 + c.in;
       const stamps = Array.from({ length: seg.frames }, (_, i) => start + i / FPS);
@@ -625,7 +869,8 @@ async function exportVideo() {
 async function share() {
   if (!state.resultFile) return;
   // Le texte de publication est copié pour pouvoir le coller dans Instagram / Facebook.
-  if (state.caption) { try { await navigator.clipboard.writeText(state.caption); } catch { /* facultatif */ } }
+  // Sans « await » : l'iPhone exige que le partage suive immédiatement le toucher.
+  if (state.caption) navigator.clipboard?.writeText(state.caption).catch(() => {});
   try {
     const data = { files: [state.resultFile] };
     if (state.caption && navigator.canShare?.({ ...data, text: state.caption })) data.text = state.caption;
@@ -662,6 +907,7 @@ function renderStyleUI() {
   });
   $('musicName').textContent = state.music ? `📁 ${state.music.name}` : '';
   $('btnListen').hidden = !state.mood;
+  if (state.mood) musicLoop(state.mood).catch((e) => console.warn('Musique', e));
   if (!canFilter) $('filterNote').hidden = false;
 }
 
@@ -691,6 +937,8 @@ function applyProposal(p) {
     motion: !!p.motion,
     textAnim: TEXT_ANIMS[p.textAnim] ? p.textAnim : 'fondu',
   };
+  state.baseLook = { ...state.style };
+  state.version = 0;
   if (!state.music) state.mood = MOODS[p.mood] ? p.mood : null;
   state.caption = p.caption || '';
   renderTemplateUI(); renderStyleUI(); renderCaption();
@@ -710,6 +958,73 @@ function renderThemes() {
     });
     box.appendChild(b);
   }
+}
+
+// ---------- Montage automatique et mode Facile ----------
+const LOOKS = [
+  { filter: 'lumineux', transition: 'blanc', motion: true, textAnim: 'fondu' },
+  { filter: 'contraste', transition: 'zoom', motion: false, textAnim: 'monte' },
+  { filter: 'doux', transition: 'fondu', motion: true, textAnim: 'machine' },
+  { filter: 'chaud', transition: 'glisse', motion: true, textAnim: 'monte' },
+];
+
+async function autoEdit(version) {
+  if (state.busy) return;
+  stopPlay();
+  const clips = state.clips.filter((c) => c.ready);
+  if (!clips.length) return;
+  // Débloque le son pendant le geste, la lecture démarre après l'analyse.
+  (player.ctx ??= new AudioContext()).resume().catch(() => {});
+  state.busy = true;
+  $('btnAuto').disabled = $('btnOther').disabled = true;
+  try {
+    for (let i = 0; i < clips.length; i++) {
+      $('btnAuto').textContent = `Je regarde vos images… ${i + 1}/${clips.length}`;
+      await analyse(clips[i]);
+    }
+    state.version = version;
+    // Un moment recueilli (Sainte-Cène…) ne reçoit pas d'effet énergique.
+    const looks = LOOKS.filter((l) => state.mood !== 'solennel' || l.transition !== 'zoom');
+    const v = version % (looks.length + 1);
+    state.style = { ...(v === 0 ? state.baseLook : looks[v - 1]) };
+    const end = TEMPLATES[state.tpl].endCard ? END_CARD : 0;
+    const present = clips.filter((c) => state.clips.includes(c));
+    const dropped = plan(present, state.target - end, version);
+    renderStyleUI(); renderClips();
+    showMsg(dropped ? `${dropped} élément${dropped > 1 ? 's' : ''} laissé${dropped > 1 ? 's' : ''} de côté pour tenir en ${state.target} s. Choisissez une durée plus longue pour tout garder.` : '', true, 'playMsg');
+  } catch (e) {
+    console.error(e);
+    showMsg('Montage impossible : ' + (e.message || e), false, 'autoMsg');
+    return;
+  } finally {
+    state.busy = false;
+    $('btnAuto').textContent = '⚡ Créer mon montage';
+    $('btnOther').disabled = false;
+    renderClips();
+  }
+  if (state.easy && state.step !== 2) setStep(2);
+  $('previewCard').scrollIntoView({ block: 'start' });
+  play(0);
+}
+
+function setStep(n, push = true) {
+  if (n !== 3 && state.exporting) state.cancel = true;
+  if (n !== 2) stopPlay();
+  if (push && n !== state.step) history.pushState({ step: n }, '');
+  state.step = n;
+  document.body.dataset.step = n;
+  document.querySelectorAll('#steps li').forEach((li, i) => {
+    li.classList.toggle('active', i + 1 === n);
+    li.classList.toggle('done', i + 1 < n);
+  });
+  if (state.easy) window.scrollTo(0, 0);
+}
+
+function setMode(easy) {
+  state.easy = easy;
+  try { localStorage.setItem('cs-mode', easy ? 'easy' : 'pro'); } catch { /* facultatif */ }
+  document.body.classList.toggle('easy', easy);
+  $('btnMode').textContent = easy ? '⚙️ Personnaliser' : '✨ Mode facile';
 }
 
 // ---------- Assistant IA ----------
@@ -820,6 +1135,26 @@ function init() {
   $('volClip').addEventListener('input', (e) => { state.volClip = e.target.value / 100; $('volClipOut').textContent = `${e.target.value} %`; });
   $('volMusic').addEventListener('input', (e) => { state.volMusic = e.target.value / 100; $('volMusicOut').textContent = `${e.target.value} %`; });
   $('scrub').addEventListener('input', refreshPreview);
+  const toggle = () => {
+    if (player.on) { stopPlay(); return; }
+    const v = Number($('scrub').value);
+    play(v <= 80 ? 0 : v / 1000 * timeline().total);
+  };
+  $('btnPlay').addEventListener('click', toggle);
+  $('preview').addEventListener('click', toggle);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stopPlay(); });
+  $('btnAuto').addEventListener('click', () => autoEdit(0));
+  $('btnOther').addEventListener('click', () => autoEdit(state.version + 1));
+  $('btnMode').addEventListener('click', () => {
+    setMode(!state.easy);
+    if (state.easy) setStep(timeline().segs.length ? 2 : 1);
+  });
+  $('btnBack1').addEventListener('click', () => setStep(1));
+  $('btnBack2').addEventListener('click', () => setStep(2));
+  $('btnNext').addEventListener('click', () => { setStep(3); exportVideo(); });
+  window.addEventListener('popstate', (e) => setStep(e.state?.step || 1, false));
+  const durations = () => chips('durationChips', [[15, '15 s'], [30, '30 s'], [60, '60 s']], state.target, (v) => { state.target = v; durations(); });
+  durations();
   $('btnExport').addEventListener('click', exportVideo);
   $('btnCancel').addEventListener('click', () => { state.cancel = true; });
   $('btnShare').addEventListener('click', share);
@@ -835,8 +1170,11 @@ function init() {
     showMsg('Ce navigateur est trop ancien pour créer des vidéos. Mettez à jour Chrome (Android) ou iOS (Safari).');
   }
   renderThemes();
-  renderStyleUI();
-  renderTemplateUI();
+  applyProposal(THEMES[0]);
+  $('themeGrid').firstChild.classList.add('active');
+  setMode(state.easy);
+  history.replaceState({ step: 1 }, '');
+  setStep(1, false);
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('Service worker', e));
@@ -846,4 +1184,4 @@ function init() {
 init();
 
 // Accès pour les tests depuis la console.
-window.__cs = { state, addFiles, exportVideo, timeline, applyProposal, askAI };
+window.__cs = { state, addFiles, exportVideo, timeline, applyProposal, askAI, autoEdit, play, stopPlay, player, setStep, setMode };

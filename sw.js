@@ -1,6 +1,7 @@
 // Service worker : l'appli fonctionne même avec une connexion faible.
+// Les autres applis de la même adresse ont leurs propres caches : ne jamais y toucher.
 // Stratégie « réseau d'abord » pour récupérer les mises à jour, cache en secours.
-const CACHE = 'culte-studio-v3';
+const CACHE = 'culte-studio-v4';
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'music.js', 'themes.js', 'montage.js', 'manifest.webmanifest',
   'lib/mediabunny.min.mjs', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -13,7 +14,7 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('culte-studio-') && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });

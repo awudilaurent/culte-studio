@@ -116,7 +116,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .proposal .tags span { font-size: .72rem; padding: 3px 8px; border-radius: 999px; background: #15132c; color: var(--muted); }
 .field > span .btn { min-height: 28px; padding: 0 8px; }
 
-.preview-wrap { position: relative; width: min(270px, 70vw); margin: 0 auto; aspect-ratio: 9/16; border-radius: 14px; overflow: hidden; background: #000; }
+.preview-wrap { position: relative; width: min(300px, 78vw); margin: 0 auto; aspect-ratio: 9/16; border-radius: 14px; overflow: hidden; background: #000; }
 #preview { width: 100%; height: 100%; display: block; }
 .preview-empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; color: var(--muted); font-size: .9rem; }
 
@@ -149,7 +149,7 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 #importErr { white-space: pre-line; }
 
 /* Lecture */
-.play { position: absolute; inset: 0; margin: auto; width: 72px; height: 72px; border: 0; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; font-size: 1.7rem; padding-left: 6px; cursor: pointer; }
+.play { position: absolute; left: 0; right: 0; bottom: 12px; margin: auto; width: 60px; height: 60px; border: 0; border-radius: 50%; background: rgba(0,0,0,.6); color: #fff; font-size: 1.7rem; padding-left: 6px; cursor: pointer; }
 .wait { background: rgba(0,0,0,.55); color: #fff; }
 
 /* Mode facile : un écran à la fois */
@@ -165,3 +165,16 @@ body.easy[data-step="1"] .card:not([data-easy="1"]),
 body.easy[data-step="2"] .card:not([data-easy="2"]),
 body.easy[data-step="3"] .card:not([data-easy="3"]) { display: none; }
 body.easy .card:has(#result:not([hidden])) #btnExport { display: none; }
+
+/* Éléments déplaçables */
+#preview { touch-action: pan-y; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.adders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.adders .btn { padding: 0 6px; }
+.emojis { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 10px; }
+.emojis button { height: 42px; border: 0; border-radius: 10px; background: var(--card2); font-size: 1.4rem; cursor: pointer; }
+.el-panel { display: grid; gap: 10px; margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--card2); }
+.el-head { display: flex; align-items: center; gap: 8px; }
+.el-head strong { flex: 1; }
+.el-panel .btn:not(.primary), .el-panel .chip { background: #15132c; }
+.el-panel textarea { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid #3b3669; background: #15132c; color: var(--text); font: inherit; resize: vertical; }
+.el-panel .hint { margin: 0; }

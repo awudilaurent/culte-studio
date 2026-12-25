@@ -37,3 +37,7 @@ Les ambiances (Paisible, Louange, Joyeux, Solennel, Noël) sont composées par l
 - **Facile** (par défaut) : Choisir → Regarder → Partager. Le montage est fait automatiquement en 15, 30 ou 60 s, à partir des vidéos et des photos.
 - **Personnaliser** : tous les réglages (modèle, effets, musique, volumes).
 - Le montage automatique (`montage.js`) note la netteté, le mouvement et la lumière, directement sur le téléphone. Il ne comprend pas les paroles : à vérifier pour une prédication.
+
+## Éléments déplaçables
+
+Dans l'aperçu, on touche un texte, un emoji, une image ou le logo pour le déplacer, l'agrandir et le tourner (poignée ou deux doigts). Un élément ajouté peut rester toute la vidéo ou un seul passage. Pendant le geste, les zones recouvertes par Instagram sont affichées en rouge.

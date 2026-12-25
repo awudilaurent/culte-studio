@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Culte Studio">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
   <script type="importmap">
     { "imports": { "mediabunny": "./lib/mediabunny.min.mjs" } }
   </script>
@@ -98,6 +98,27 @@
       <input id="scrub" type="range" min="0" max="1000" value="80" aria-label="Position dans la vidéo">
       <p id="scrubTime" class="hint center"></p>
       <p id="playMsg" class="msg" hidden></p>
+      <div class="adders">
+        <button type="button" id="addText" class="btn small">Aa Texte</button>
+        <button type="button" id="addEmoji" class="btn small">😀 Emoji</button>
+        <label class="btn small" for="imgInput">🖼️ Image</label>
+        <input id="imgInput" type="file" accept="image/*" hidden>
+      </div>
+      <div id="emojiBox" class="emojis" hidden></div>
+      <p id="dragHint" class="hint center">Touchez un texte, un emoji ou le logo dans l'image pour le déplacer.</p>
+      <div id="elPanel" class="el-panel" hidden>
+        <div class="el-head"><strong id="elName"></strong>
+          <button type="button" id="elLess" class="btn small" aria-label="Plus petit">−</button>
+          <button type="button" id="elMore" class="btn small" aria-label="Plus grand">＋</button>
+          <button type="button" id="elDone" class="btn small primary">OK</button>
+        </div>
+        <textarea id="elText" rows="2" maxlength="200" aria-label="Votre texte"></textarea>
+        <div id="elStyle" class="chips"></div>
+        <div id="elWhen" class="chips"></div>
+        <button type="button" id="elDel" class="btn small ghost">🗑️ Supprimer</button>
+        <button type="button" id="elReset" class="btn small ghost">↺ Remettre en place</button>
+        <p class="hint">Glissez pour déplacer. Le rond blanc, ou deux doigts, agrandit et tourne.</p>
+      </div>
       <button type="button" id="btnOther" class="btn block">🔄 Autre version</button>
       <button type="button" id="btnNext" class="btn primary block easy-only">C'est bon, créer la vidéo →</button>
       <button type="button" id="btnBack1" class="btn small ghost block easy-only">← Changer les vidéos ou le thème</button>
@@ -184,6 +205,6 @@
     </footer>
   </main>
 
-  <script type="module" src="app.js?v=5"></script>
+  <script type="module" src="app.js?v=6"></script>
 </body>
 </html>

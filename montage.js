@@ -103,3 +103,14 @@ export function plan(clips, avail, rank = 0) {
   for (const c of clips) c.off = !kept.has(c);
   return clips.length - kept.size;
 }
+
+/** Une story par clip : le meilleur passage de chacun, `len` secondes au plus. */
+export function planEach(clips, len, rank = 0) {
+  for (const c of clips) {
+    const n = Math.floor(Math.min(c.photo ? 5 : c.duration, len) * 30 + 1e-6) / 30;
+    c.in = bestWindow(c, n, rank);
+    c.out = c.in + n;
+    c.off = false;
+  }
+  return 0;
+}

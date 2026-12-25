@@ -186,3 +186,8 @@ body.easy .card:has(#result:not([hidden])) #btnExport { display: none; }
 #frameBox { margin: 12px 0; }
 .frame { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .frame .chip { padding: 5px 10px; font-size: .8rem; }
+
+/* Plusieurs stories courtes */
+.stories { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px 10px; }
+.stories li { display: flex; flex-direction: column; gap: 6px; text-align: center; min-width: 0; }
+.stories video { width: 100%; aspect-ratio: 9/16; object-fit: cover; border-radius: 12px; background: #000; }

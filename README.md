@@ -46,3 +46,7 @@ Dans l'aperçu, on touche un texte, un emoji, une image ou le logo pour le dépl
 
 - `STORY_STYLES` (dans `themes.js`) : 12 styles de textes, posés sur le passage affiché. Ajouter un style = ajouter une entrée. Les polices sont celles du téléphone, le dessin varie donc un peu d'un appareil à l'autre.
 - Une vidéo ou photo filmée en largeur est montrée entière sur un fond dégradé, ou en plein écran (côtés coupés), pour toutes à la fois ou passage par passage. La vidéo créée reste au format story 1080x1920.
+
+## Plusieurs stories courtes
+
+Au choix : une seule vidéo, ou un fichier MP4 numéroté par passage. Dans ce second cas, il n'y a pas de transition entre les passages, le titre reste sur la première story, la carte de fin suit la dernière et la musique continue d'une story à l'autre.

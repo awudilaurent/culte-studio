@@ -4,9 +4,9 @@ import {
   Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource,
   QUALITY_HIGH, canEncodeVideo, canEncodeAudio,
 } from 'mediabunny';
-import { MOODS, musicLoop, previewMusic } from './music.js?v=8';
-import { THEMES, STORY_STYLES, FILTERS, TRANSITIONS, TEXT_ANIMS } from './themes.js?v=8';
-import { analyse, plan } from './montage.js?v=8';
+import { MOODS, musicLoop, previewMusic } from './music.js?v=9';
+import { THEMES, STORY_STYLES, FILTERS, TRANSITIONS, TEXT_ANIMS } from './themes.js?v=9';
+import { analyse, plan, planEach } from './montage.js?v=9';
 
 const AI_URL = 'https://culte-studio-ia.culte-ai-worker.workers.dev/suggest';
 const W = 1080, H = 1920, FPS = 30;
@@ -43,6 +43,8 @@ const state = {
   easy: localStorage.getItem('cs-mode') !== 'pro',
   step: 1,
   target: 30,        // durée visée par le montage automatique
+  parts: !!saved.parts,   // vrai : une story par passage, au lieu d'une seule vidéo
+  each: 10,          // durée visée pour chaque story
   version: 0,        // numéro de la version proposée
   baseLook: null,    // effets du thème, avant « Autre version »
   busy: false,
@@ -52,15 +54,14 @@ const state = {
   sel: null,         // élément sélectionné dans l'aperçu
   exporting: false,
   cancel: false,
-  resultUrl: null,
-  resultFile: null,
+  results: [],       // [{ file, url }]
 };
 let nextId = 1;
 
 function saveSettings() {
   try {
     localStorage.setItem('cs-settings', JSON.stringify({
-      church: state.church, endText: state.endText, color: state.color, logoUrl: state.logoUrl,
+      church: state.church, endText: state.endText, color: state.color, logoUrl: state.logoUrl, parts: state.parts,
     }));
   } catch (e) { console.warn('Réglages non enregistrés', e); }
 }
@@ -150,7 +151,7 @@ function drawBase(ctx, img, seg, lt) {
     const p = clamp(lt / seg.dur);
     scale *= seg.index % 2 ? 1.1 - 0.1 * p : 1 + 0.1 * p;   // zoom avant / arrière en alternance
   }
-  if (seg.index > 0) {
+  if (seg.index > 0 && !state.parts) {
     const ti = easeOut(clamp(lt / 0.4));
     if (st.transition === 'zoom') scale *= 1 + 0.3 * (1 - ti);
     if (st.transition === 'glisse') dx = W * (1 - ti);
@@ -361,11 +362,12 @@ function drawOverlay(ctx, t, tl) {
   const accent = state.color;
   const total = tl.total;
   const clipEnd = tl.clipFrames / FPS;
+  const introEnd = state.parts && tl.segs.length ? tl.segs[0].dur : clipEnd;   // le titre reste sur la première story
   ctx.save();
 
   if (tpl === 'recap') {
     const s0 = 0.25;
-    const a = win(t, s0, Math.min(4.2, clipEnd - 0.2));
+    const a = win(t, s0, Math.min(4.2, introEnd - 0.2));
     if (a > 0) {
       const an = anim(t, s0, a);
       const g = ctx.createLinearGradient(0, H * 0.45, 0, H);
@@ -419,7 +421,7 @@ function drawOverlay(ctx, t, tl) {
     }
   } else if (tpl === 'louange') {
     const s0 = 0.6;
-    const a = win(t, s0, Math.min(6.5, clipEnd - 0.2), 0.5, 0.5);
+    const a = win(t, s0, Math.min(6.5, introEnd - 0.2), 0.5, 0.5);
     if (a > 0 && (title || sub)) {
       const an = anim(t, s0, a);
       const dx = state.style.textAnim === 'machine' ? 0 : (1 - easeOut(a)) * -120;
@@ -475,7 +477,7 @@ function drawOverlay(ctx, t, tl) {
   }
 
   // Transitions entre les clips : passage par le noir ou le blanc.
-  const tr = state.style.transition;
+  const tr = state.parts ? 'coupe' : state.style.transition;
   if (tr === 'fondu' || tr === 'blanc') {
     const half = tr === 'blanc' ? 0.35 : 0.28;
     for (const s of tl.segs) {
@@ -650,9 +652,13 @@ function renderClips() {
   $('btnAuto').disabled = state.busy || !state.clips.some((c) => c.ready) || state.clips.some((c) => !c.ready && !c.error);
   $('previewEmpty').hidden = ready;
   $('btnPlay').hidden = !ready || player.on;
+  const many = state.parts && tl.segs.length > 1;
+  const longest = Math.max(0, ...parts(tl).map((p) => p.frames / FPS));
   $('totalInfo').textContent = ready
-    ? `Durée finale : ${fmt1(tl.total)} s${tl.total > 60 ? ' : attention, une story Instagram dure 60 s maximum.' : ''}`
+    ? `${many ? `${tl.segs.length} stories, ${fmt1(tl.total)} s en tout` : `Durée finale : ${fmt1(tl.total)} s`}${longest > 60 ? ' : attention, une story Instagram dure 60 s maximum.' : ''}`
     : '';
+  $('btnNext').textContent = many ? `C'est bon, créer les ${tl.segs.length} stories →` : "C'est bon, créer la vidéo →";
+  $('btnExport').textContent = many ? `Créer les ${tl.segs.length} stories` : 'Créer la vidéo';
 }
 
 function renderThumbs() {
@@ -1299,6 +1305,92 @@ function setProgress(p, text) {
   if (text) $('progressText').textContent = text;
 }
 
+/** Fichiers à créer : toute la vidéo, ou une story par passage (la carte de fin suit la dernière). */
+function parts(tl) {
+  if (!tl.segs.length) return [];
+  if (!state.parts) return [{ segs: tl.segs, startFrame: 0, frames: tl.totalFrames, endFrames: tl.endFrames }];
+  return tl.segs.map((s, i) => {
+    const endFrames = i === tl.segs.length - 1 ? tl.endFrames : 0;
+    return { segs: [s], startFrame: s.startFrame, frames: s.frames + endFrames, endFrames };
+  });
+}
+
+/** Morceau du son complet : la musique continue d'une story à l'autre. */
+function sliceAudio(buf, p) {
+  const sr = buf.sampleRate, from = Math.round(p.startFrame / FPS * sr);
+  const len = Math.min(Math.round(p.frames / FPS * sr), buf.length - from);
+  const out = new AudioBuffer({ numberOfChannels: buf.numberOfChannels, length: len, sampleRate: sr });
+  const ramp = Math.min(480, len >> 1);   // 10 ms, pour éviter un « clic » à la coupe
+  for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+    const d = buf.getChannelData(ch).slice(from, from + len);
+    for (let i = 0; i < ramp; i++) { d[i] *= i / ramp; d[len - 1 - i] *= i / ramp; }
+    out.copyToChannel(d, ch);
+  }
+  return out;
+}
+
+/** Crée un fichier MP4 pour un morceau de la timeline. */
+async function renderPart(ctx, tl, p, audio, audioCodec, onFrame) {
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
+  const vSrc = new CanvasSource(ctx.canvas, { codec: 'avc', bitrate: QUALITY_HIGH, keyFrameInterval: 2 });
+  output.addVideoTrack(vSrc, { frameRate: FPS });
+  let aSrc = null;
+  if (audio && audioCodec) {
+    aSrc = new AudioBufferSource({ codec: audioCodec, bitrate: 160e3 });
+    output.addAudioTrack(aSrc);
+  }
+  await output.start();
+
+  let frame = 0;
+  const check = () => { if (state.cancel) throw new DOMException('Annulé', 'AbortError'); };
+  const tick = async () => {
+    drawOverlay(ctx, (p.startFrame + frame) / FPS, tl);
+    await vSrc.add(frame / FPS, 1 / FPS);
+    frame++;
+    onFrame();
+  };
+  try {
+    for (const seg of p.segs) {
+      const c = seg.clip;
+      if (c.photo) {
+        for (let i = 0; i < seg.frames; i++) {
+          check();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          drawBase(ctx, c.photo, seg, i / FPS);
+          await tick();
+        }
+        continue;
+      }
+      const sink = new CanvasSink(c.vtrack, { ...sinkOpts(c, W, H), poolSize: 3 });
+      const start = c.t0 + c.in;
+      const stamps = Array.from({ length: seg.frames }, (_, i) => start + i / FPS);
+      let last = null, i = 0;
+      for await (const wc of sink.canvasesAtTimestamps(stamps)) {
+        check();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        const img = wc?.canvas || last;
+        if (seg.index === 0 || state.parts || state.style.transition !== 'glisse') { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); }
+        if (img) drawBase(ctx, img, seg, i / FPS);
+        if (wc) last = wc.canvas;
+        i++;
+        await tick();
+      }
+    }
+    for (let i = 0; i < p.endFrames; i++) {
+      check();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+      await tick();
+    }
+    if (aSrc) await aSrc.add(audio);
+    await output.finalize();
+  } catch (e) {
+    await output.cancel().catch(() => {});
+    throw e;
+  }
+  return output.target.buffer;
+}
+
 async function exportVideo() {
   stopPlay();
   const tl = timeline();
@@ -1319,84 +1411,27 @@ async function exportVideo() {
     }
     const mixed = await getMix(tl, (s) => setProgress(0, s));
     const audioCodec = mixed ? await pickAudioCodec() : null;
-
     const canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext('2d');
 
-    const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
-    const vSrc = new CanvasSource(canvas, { codec: 'avc', bitrate: QUALITY_HIGH, keyFrameInterval: 2 });
-    output.addVideoTrack(vSrc, { frameRate: FPS });
-    let aSrc = null;
-    if (mixed && audioCodec) {
-      aSrc = new AudioBufferSource({ codec: audioCodec, bitrate: 160e3 });
-      output.addAudioTrack(aSrc);
-    }
-    await output.start();
-
-    let frame = 0;
-    const tick = async () => {
-      drawOverlay(ctx, frame / FPS, tl);
-      await vSrc.add(frame / FPS, 1 / FPS);
-      frame++;
-      if (frame % 5 === 0) setProgress(frame / tl.totalFrames * 0.97, `Image ${frame} / ${tl.totalFrames}`);
-    };
-
-    for (const seg of tl.segs) {
-      const c = seg.clip;
-      if (c.photo) {
-        for (let i = 0; i < seg.frames; i++) {
-          if (state.cancel) throw new DOMException('Annulé', 'AbortError');
-          ctx.setTransform(1, 0, 0, 1, 0, 0);
-          drawBase(ctx, c.photo, seg, i / FPS);
-          await tick();
-        }
-        continue;
-      }
-      const sink = new CanvasSink(c.vtrack, { ...sinkOpts(c, W, H), poolSize: 3 });
-      const start = c.t0 + c.in;
-      const stamps = Array.from({ length: seg.frames }, (_, i) => start + i / FPS);
-      let last = null, i = 0;
-      for await (const wc of sink.canvasesAtTimestamps(stamps)) {
-        if (state.cancel) throw new DOMException('Annulé', 'AbortError');
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        const img = wc?.canvas || last;
-        if (seg.index === 0 || state.style.transition !== 'glisse') { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); }
-        if (img) drawBase(ctx, img, seg, i / FPS);
-        if (wc) last = wc.canvas;
-        i++;
-        await tick();
-      }
-    }
-    for (let i = 0; i < tl.endFrames; i++) {
-      if (state.cancel) throw new DOMException('Annulé', 'AbortError');
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-      await tick();
-    }
-
-    if (aSrc) { setProgress(0.98, 'Encodage du son…'); await aSrc.add(mixed); }
-    setProgress(0.99, 'Finalisation…');
-    await output.finalize();
-
-    const blob = new Blob([output.target.buffer], { type: 'video/mp4' });
+    const list = parts(tl), many = list.length > 1;
     const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
-    const file = new File([blob], `culte-${state.tpl}-${stamp}.mp4`, { type: 'video/mp4' });
-    if (state.resultUrl) URL.revokeObjectURL(state.resultUrl);
-    state.resultUrl = URL.createObjectURL(blob);
-    state.resultFile = file;
-
-    $('resultVideo').src = state.resultUrl;
-    $('btnDownload').href = state.resultUrl;
-    $('btnDownload').download = file.name;
-    const canShare = !!navigator.canShare?.({ files: [file] });
-    $('btnShare').hidden = !canShare;
-    const secs = ((performance.now() - t0) / 1000).toFixed(0);
-    $('resultInfo').textContent = `${fmt1(tl.total)} s · ${(blob.size / 1e6).toFixed(1)} Mo · créée en ${secs} s`;
-    $('result').hidden = false;
+    const made = [];
+    let done = 0;
+    for (const [i, p] of list.entries()) {
+      const audio = mixed && (many ? sliceAudio(mixed, p) : mixed);
+      const buffer = await renderPart(ctx, tl, p, audio, audioCodec, () => {
+        done++;
+        if (done % 5 === 0) setProgress(done / tl.totalFrames * 0.99, many ? `Story ${i + 1} / ${list.length}` : `Image ${done} / ${tl.totalFrames}`);
+      });
+      const name = `culte-${state.tpl}-${stamp}${many ? `-${String(i + 1).padStart(2, '0')}` : ''}.mp4`;
+      made.push({ file: new File([buffer], name, { type: 'video/mp4' }), dur: p.frames / FPS, poster: p.segs[0].clip.thumb });
+    }
+    showResults(made, tl.total, (performance.now() - t0) / 1000);
     setProgress(1, 'Terminé ✔');
     if (mixed && !audioCodec) showMsg('Vidéo créée sans son : ce navigateur ne sait pas encoder l’audio AAC.');
-    else if (!canShare) showMsg('Le partage direct n’est pas disponible ici : enregistrez la vidéo, puis partagez-la depuis la galerie.', true);
+    else if (!canShareFiles([made[0].file])) showMsg('Le partage direct n’est pas disponible ici : enregistrez, puis partagez depuis la galerie.', true);
   } catch (e) {
     if (e.name === 'AbortError') showMsg('Création annulée.', true);
     else { console.error(e); showMsg('Erreur : ' + (e.message || e)); }
@@ -1408,17 +1443,60 @@ async function exportVideo() {
   }
 }
 
-async function share() {
-  if (!state.resultFile) return;
+const canShareFiles = (files) => !!navigator.canShare?.({ files });
+
+function showResults(made, total, secs) {
+  state.results.forEach((r) => URL.revokeObjectURL(r.url));
+  state.results = made.map((r) => ({ ...r, url: URL.createObjectURL(r.file) }));
+  const many = made.length > 1, [first] = state.results;
+  const size = made.reduce((s, r) => s + r.file.size, 0);
+  $('resultInfo').textContent = `${many ? `${made.length} stories · ` : ''}${fmt1(total)} s · ${(size / 1e6).toFixed(1)} Mo · ${many ? 'créées' : 'créée'} en ${secs.toFixed(0)} s`;
+  $('resultOne').hidden = many;
+  $('resultMany').hidden = !many;
+  $('resultList').innerHTML = '';
+  if (!many) {
+    $('resultVideo').src = first.url;
+    $('btnDownload').href = first.url;
+    $('btnDownload').download = first.file.name;
+    $('btnShare').hidden = !canShareFiles([first.file]);
+  } else {
+    $('resultVideo').removeAttribute('src');
+    const files = state.results.map((r) => r.file);
+    $('btnShareAll').hidden = !canShareFiles(files);
+    $('btnShareAll').textContent = `Partager les ${files.length} stories`;
+    $('btnSaveAll').textContent = `Enregistrer les ${files.length} stories`;
+    state.results.forEach((r, i) => {
+      const li = document.createElement('li');
+      li.innerHTML = '<video controls playsinline preload="metadata"></video><strong></strong><button type="button" class="btn small primary">Partager</button><a class="btn small">Enregistrer</a>';
+      const v = li.querySelector('video');
+      if (r.poster) v.poster = r.poster;
+      v.src = r.url;
+      li.querySelector('strong').textContent = `Story ${i + 1} · ${fmt1(r.dur)} s`;
+      const b = li.querySelector('button'), link = li.querySelector('a');
+      b.hidden = !canShareFiles([r.file]);
+      b.addEventListener('click', () => share([r.file]));
+      link.href = r.url; link.download = r.file.name;
+      $('resultList').appendChild(li);
+    });
+  }
+  $('result').hidden = false;
+}
+
+async function saveAll() {
+  for (const a of $('resultList').querySelectorAll('a')) { a.click(); await sleep(500); }
+}
+
+async function share(files) {
+  if (!files.length) return;
   // Le texte de publication est copié pour pouvoir le coller dans Instagram / Facebook.
   // Sans « await » : l'iPhone exige que le partage suive immédiatement le toucher.
   if (state.caption) navigator.clipboard?.writeText(state.caption).catch(() => {});
   try {
-    const data = { files: [state.resultFile] };
+    const data = { files };
     if (state.caption && navigator.canShare?.({ ...data, text: state.caption })) data.text = state.caption;
     await navigator.share(data);
   } catch (e) {
-    if (e.name !== 'AbortError') showMsg('Partage impossible : ' + e.message + '. Enregistrez la vidéo puis partagez-la depuis la galerie.');
+    if (e.name !== 'AbortError') showMsg('Partage impossible : ' + e.message + '. Enregistrez puis partagez depuis la galerie.');
   }
 }
 
@@ -1534,7 +1612,7 @@ async function autoEdit(version) {
     state.style = { ...(v === 0 ? state.baseLook : looks[v - 1]) };
     const end = TEMPLATES[state.tpl].endCard ? END_CARD : 0;
     const present = clips.filter((c) => state.clips.includes(c));
-    const dropped = plan(present, state.target - end, version);
+    const dropped = state.parts ? planEach(present, state.each, version) : plan(present, state.target - end, version);
     renderStyleUI(); renderClips();
     showMsg(dropped ? `${dropped} élément${dropped > 1 ? 's' : ''} laissé${dropped > 1 ? 's' : ''} de côté pour tenir en ${state.target} s. Choisissez une durée plus longue pour tout garder.` : '', true, 'playMsg');
   } catch (e) {
@@ -1701,11 +1779,23 @@ function init() {
   $('btnBack2').addEventListener('click', () => setStep(2));
   $('btnNext').addEventListener('click', () => { setStep(3); exportVideo(); });
   window.addEventListener('popstate', (e) => setStep(e.state?.step || 1, false));
-  const durations = () => chips('durationChips', [[15, '15 s'], [30, '30 s'], [60, '60 s']], state.target, (v) => { state.target = v; durations(); });
-  durations();
+  const format = () => {
+    for (const id of ['formatChips', 'formatChips2']) {
+      chips(id, [[false, '🎞️ Une seule vidéo'], [true, '📱 Plusieurs stories courtes']], state.parts, (v) => {
+        state.parts = v; saveSettings(); format(); renderClips(); refreshPreview();
+      });
+    }
+    $('durationLabel').textContent = state.parts ? 'Durée de chaque story (au maximum)' : 'Durée totale';
+    const [key, list] = state.parts ? ['each', [5, 10, 15, 30]] : ['target', [15, 30, 60]];
+    chips('durationChips', list.map((s) => [s, `${s} s`]), state[key], (v) => { state[key] = v; format(); });
+    $('formatHint').hidden = !state.parts;
+  };
+  format();
   $('btnExport').addEventListener('click', exportVideo);
   $('btnCancel').addEventListener('click', () => { state.cancel = true; });
-  $('btnShare').addEventListener('click', share);
+  $('btnShare').addEventListener('click', () => share(state.results.map((r) => r.file)));
+  $('btnShareAll').addEventListener('click', () => share(state.results.map((r) => r.file)));
+  $('btnSaveAll').addEventListener('click', saveAll);
   $('btnAI').addEventListener('click', askAI);
   $('caption').addEventListener('input', (e) => { state.caption = e.target.value; });
   $('btnCopy').addEventListener('click', async () => {

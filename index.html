@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Culte Studio">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="stylesheet" href="style.css?v=9">
   <script type="importmap">
     { "imports": { "mediabunny": "./lib/mediabunny.min.mjs" } }
   </script>
@@ -79,7 +79,10 @@
 
     <!-- Montage automatique -->
     <section class="card" data-easy="1">
-      <h2>La durée</h2>
+      <h2>Format et durée</h2>
+      <div class="chips" id="formatChips"></div>
+      <p id="formatHint" class="hint" hidden>Chaque vidéo ou photo devient une story séparée, à publier dans l'ordre.</p>
+      <p id="durationLabel" class="label">Durée totale</p>
       <div class="chips" id="durationChips"></div>
       <button type="button" id="btnAuto" class="btn primary block" disabled>⚡ Créer mon montage</button>
       <p class="hint">L'appli garde le passage le plus net et le plus vivant de chaque vidéo.</p>
@@ -131,6 +134,10 @@
         <p class="hint">Glissez pour déplacer. Le rond blanc, ou deux doigts, agrandit et tourne. La croix rouge supprime.</p>
       </div>
       <button type="button" id="btnOther" class="btn block">🔄 Autre version</button>
+      <div class="easy-only">
+        <p class="label">Créer</p>
+        <div class="chips" id="formatChips2"></div>
+      </div>
       <button type="button" id="btnNext" class="btn primary block easy-only">C'est bon, créer la vidéo →</button>
       <button type="button" id="btnBack1" class="btn small ghost block easy-only">← Changer les vidéos ou le thème</button>
     </section>
@@ -201,10 +208,18 @@
         <button type="button" id="btnCancel" class="btn small ghost block">Annuler</button>
       </div>
       <div id="result" hidden>
-        <video id="resultVideo" controls playsinline></video>
         <p id="resultInfo" class="hint center"></p>
-        <button type="button" id="btnShare" class="btn primary block">Partager (WhatsApp, Instagram…)</button>
-        <a id="btnDownload" class="btn block" download>Enregistrer sur le téléphone</a>
+        <div id="resultOne">
+          <video id="resultVideo" controls playsinline></video>
+          <button type="button" id="btnShare" class="btn primary block">Partager (WhatsApp, Instagram…)</button>
+          <a id="btnDownload" class="btn block" download>Enregistrer sur le téléphone</a>
+        </div>
+        <div id="resultMany" hidden>
+          <button type="button" id="btnShareAll" class="btn primary block"></button>
+          <button type="button" id="btnSaveAll" class="btn block"></button>
+          <p class="hint center">Si une appli n'accepte pas plusieurs vidéos à la fois, partagez-les une par une, dans l'ordre.</p>
+          <ol id="resultList" class="stories"></ol>
+        </div>
         <p class="hint center">Le texte de publication est copié : collez-le dans Instagram ou Facebook.</p>
       </div>
       <p id="message" class="msg" hidden></p>
@@ -217,6 +232,6 @@
     </footer>
   </main>
 
-  <script type="module" src="app.js?v=8"></script>
+  <script type="module" src="app.js?v=9"></script>
 </body>
 </html>

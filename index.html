@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Culte Studio">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
   <script type="importmap">
     { "imports": { "mediabunny": "./lib/mediabunny.min.mjs" } }
   </script>
@@ -98,10 +98,17 @@
       <input id="scrub" type="range" min="0" max="1000" value="80" aria-label="Position dans la vidéo">
       <p id="scrubTime" class="hint center"></p>
       <p id="playMsg" class="msg" hidden></p>
+      <div id="frameBox" hidden>
+        <p class="label">Vidéos filmées en largeur</p>
+        <div id="frameChips" class="chips"></div>
+      </div>
+      <button type="button" id="addStyle" class="btn block">🎨 Styles de story</button>
+      <div id="styleBox" class="story-styles" hidden></div>
       <div class="adders">
         <button type="button" id="addText" class="btn small">Aa Texte</button>
         <button type="button" id="addEmoji" class="btn small">😀 Emoji</button>
         <label class="btn small" for="imgInput">🖼️ Image</label>
+        <button type="button" id="addArrow" class="btn small">↖ Flèche</button>
         <input id="imgInput" type="file" accept="image/*" hidden>
       </div>
       <div id="emojiBox" class="emojis" hidden></div>
@@ -128,6 +135,7 @@
     <section class="card" data-easy="2">
       <h2>Les textes</h2>
       <div class="chips pro" id="templates"></div>
+      <label class="toggle"><input type="checkbox" id="tplOn" checked> Afficher le texte du thème</label>
       <label class="field"><span id="lblTitle">Titre</span>
         <input id="txtTitle" type="text" maxlength="80">
       </label>
@@ -205,6 +213,6 @@
     </footer>
   </main>
 
-  <script type="module" src="app.js?v=6"></script>
+  <script type="module" src="app.js?v=7"></script>
 </body>
 </html>

@@ -107,3 +107,40 @@ export const TEXT_ANIMS = {
   monte:   'Montée',
   machine: 'Machine à écrire',
 };
+
+// Styles de story, inspirés de ce que publient les églises. y : hauteur (250 à 1580 restent visibles).
+export const STORY_STYLES = [
+  { label: 'Bienvenue', layers: [
+    { text: 'BIENVENUE', style: 'bordeaux', y: 420, s: 1.25 },
+    { text: 'à notre culte de louange', style: 'jaune', y: 560, s: 0.62 }] },
+  { label: 'Déjà présents', layers: [
+    { text: 'Nos adorateurs sont déjà présents', style: 'rose', y: 1040, s: 0.62 },
+    { text: 'Tu peux toujours nous rejoindre', style: 'jaune', y: 1190, s: 0.58 }] },
+  { label: 'Nous rejoindre', layers: [
+    { text: 'Vous pouvez toujours nous rejoindre', style: 'noir', y: 1160, s: 0.62 },
+    { text: 'PAR ICI 😍', style: 'sombre', y: 1310, s: 0.6 },
+    { type: 'arrow', x: 640, y: 1450, s: 0.75 }] },
+  { label: 'Message du jour', layers: [
+    { text: 'Message du jour', style: 'etiquette', y: 1210, s: 1 },
+    { text: 'Titre du message', style: 'affiche', y: 1350, s: 0.72 },
+    { text: '(Nom du pasteur)', style: 'affiche', y: 1450, s: 0.5 }] },
+  { label: 'Autocollant', layers: [
+    { text: "Comm'\nFrat", style: 'sticker', y: 1290, s: 1.7, r: -0.09 }] },
+  { label: 'Célébration', layers: [
+    { text: 'Nous célébrons notre\n✨ culte de Pâques à 🙌', style: 'blanc', y: 440, s: 0.62 },
+    { text: 'Nom du lieu', style: 'elegant', y: 600, s: 1.25 }] },
+  { label: 'Info pratique', layers: [
+    { text: 'Un parking est aménagé si vous êtes véhiculés 🚗', style: 'blanc', y: 1440, s: 0.6 }] },
+  { label: 'Ambiance', layers: [
+    { text: 'La salle se remplit très vite 🙌', style: 'blanc', y: 520, s: 0.85 }] },
+  { label: 'Chant', layers: [
+    { text: '✨ Titre du chant ✨', style: 'elegant', y: 1420, s: 0.8 }] },
+  { label: 'Rendez-vous', layers: [
+    { text: 'Dimanche à 10h', style: 'etiquette', y: 1230, s: 1.15 },
+    { text: '📍 Adresse de l’église', style: 'sombre', y: 1400, s: 0.6 }] },
+  { label: 'Amen', layers: [
+    { text: 'Amen !', style: 'sticker', y: 1250, s: 2, r: -0.09 }] },
+  { label: 'Verset', layers: [
+    { text: 'Tout ce qui respire loue l’Éternel', style: 'elegant', y: 860, s: 1 },
+    { text: 'Psaume 150:6', style: 'etiquette', y: 1090, s: 0.62 }] },
+];

@@ -41,3 +41,8 @@ Les ambiances (Paisible, Louange, Joyeux, Solennel, Noël) sont composées par l
 ## Éléments déplaçables
 
 Dans l'aperçu, on touche un texte, un emoji, une image ou le logo pour le déplacer, l'agrandir et le tourner (poignée ou deux doigts). Un élément ajouté peut rester toute la vidéo ou un seul passage. Pendant le geste, les zones recouvertes par Instagram sont affichées en rouge.
+
+## Styles de story et cadrage
+
+- `STORY_STYLES` (dans `themes.js`) : 12 styles de textes, posés sur le passage affiché. Ajouter un style = ajouter une entrée. Les polices sont celles du téléphone, le dessin varie donc un peu d'un appareil à l'autre.
+- Une vidéo ou photo filmée en largeur est montrée entière sur un fond dégradé, ou en plein écran (côtés coupés), pour toutes à la fois ou passage par passage. La vidéo créée reste au format story 1080x1920.

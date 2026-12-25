@@ -168,7 +168,7 @@ body.easy .card:has(#result:not([hidden])) #btnExport { display: none; }
 
 /* Éléments déplaçables */
 #preview { touch-action: pan-y; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.adders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.adders { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 12px; }
 .adders .btn { padding: 0 6px; }
 .emojis { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 10px; }
 .emojis button { height: 42px; border: 0; border-radius: 10px; background: var(--card2); font-size: 1.4rem; cursor: pointer; }
@@ -178,3 +178,11 @@ body.easy .card:has(#result:not([hidden])) #btnExport { display: none; }
 .el-panel .btn:not(.primary), .el-panel .chip { background: #15132c; }
 .el-panel textarea { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid #3b3669; background: #15132c; color: var(--text); font: inherit; resize: vertical; }
 .el-panel .hint { margin: 0; }
+
+/* Styles de story et cadrage */
+.story-styles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 10px; max-height: 60vh; overflow-y: auto; }
+.story-styles button { padding: 0 0 8px; border: 1px solid transparent; border-radius: 12px; overflow: hidden; background: var(--card2); color: inherit; font: inherit; font-size: .85rem; cursor: pointer; }
+.story-styles canvas { display: block; width: 100%; margin-bottom: 6px; }
+#frameBox { margin: 12px 0; }
+.frame { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.frame .chip { padding: 5px 10px; font-size: .8rem; }

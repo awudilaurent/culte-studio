@@ -4,9 +4,9 @@ import {
   Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource,
   QUALITY_HIGH, canEncodeVideo, canEncodeAudio,
 } from 'mediabunny';
-import { MOODS, musicLoop, previewMusic } from './music.js?v=6';
-import { THEMES, FILTERS, TRANSITIONS, TEXT_ANIMS } from './themes.js?v=6';
-import { analyse, plan } from './montage.js?v=6';
+import { MOODS, musicLoop, previewMusic } from './music.js?v=7';
+import { THEMES, STORY_STYLES, FILTERS, TRANSITIONS, TEXT_ANIMS } from './themes.js?v=7';
+import { analyse, plan } from './montage.js?v=7';
 
 const AI_URL = 'https://culte-studio-ia.culte-ai-worker.workers.dev/suggest';
 const W = 1080, H = 1920, FPS = 30;
@@ -48,6 +48,7 @@ const state = {
   busy: false,
   layers: [],        // textes, emojis et images ajoutés librement
   pos: {},           // déplacements des éléments du modèle et du logo
+  noText: false,     // vrai : le texte du thème est masqué
   sel: null,         // élément sélectionné dans l'aperçu
   exporting: false,
   cancel: false,
@@ -110,11 +111,42 @@ function vignette(ctx, strength) {
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 }
 
+// ---------- Cadrage : vidéo large entière sur fond dégradé, ou portrait plein écran ----------
+const isWide = (c) => c.w > c.h * 1.05;
+const canReframe = (c) => c.ready && !c.error && Math.abs(c.w / c.h - W / H) > 0.03;
+
+/** Taille des images à décoder : l'image entière, ou recadrée pour remplir l'écran. */
+function sinkOpts(c, w, h) {
+  if (!c.whole) return { width: w, height: h, fit: 'cover' };
+  const r = Math.min(w / c.w, h / c.h);
+  return { width: Math.max(2, Math.round(c.w * r)), height: Math.max(2, Math.round(c.h * r)), fit: 'fill' };
+}
+
+function setWhole(c, whole) {
+  c.whole = whole;
+  if (c.source) c.photo = whole ? c.source : coverCanvas(c.source, W, H);
+  else c.previewSink = new CanvasSink(c.vtrack, sinkOpts(c, 540, 960));
+}
+
+/** Couleurs du haut et du bas de l'image, assombries, pour le fond dégradé. */
+function edgeColors(img) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 8;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(img, 0, 0, 8, 8);
+  return [0, 4].map((row) => {
+    const px = x.getImageData(0, row, 8, 4).data, sum = [0, 0, 0];
+    for (let i = 0; i < px.length; i++) if (i % 4 < 3) sum[i % 4] += px[i];
+    return `rgb(${sum.map((v) => Math.round(v / 32 * 0.7)).join(',')})`;
+  });
+}
+
 /** Dessine l'image d'un clip (coordonnées 1080×1920). lt = temps dans le clip. */
 function drawBase(ctx, img, seg, lt) {
   const st = state.style;
   let scale = 1, dx = 0;
-  if (st.motion || seg.clip.photo) {   // une photo bouge toujours un peu
+  const whole = seg.clip.whole;
+  if (!whole && (st.motion || seg.clip.photo)) {   // une photo bouge toujours un peu
     const p = clamp(lt / seg.dur);
     scale *= seg.index % 2 ? 1.1 - 0.1 * p : 1 + 0.1 * p;   // zoom avant / arrière en alternance
   }
@@ -126,8 +158,16 @@ function drawBase(ctx, img, seg, lt) {
   ctx.save();
   if (canFilter) ctx.filter = FILTERS[st.filter]?.css || 'none';
   ctx.translate(W / 2 + dx, H / 2);
+  let w = W, h = H;
+  if (whole) {
+    const g = ctx.createLinearGradient(0, -H / 2, 0, H / 2);
+    g.addColorStop(0, seg.clip.bg[0]); g.addColorStop(1, seg.clip.bg[1]);
+    ctx.fillStyle = g; ctx.fillRect(-W / 2, -H / 2, W, H);
+    const r = Math.min(W / img.width, H / img.height);
+    w = img.width * r; h = img.height * r;
+  }
   ctx.scale(scale, scale);
-  ctx.drawImage(img, -W / 2, -H / 2, W, H);
+  ctx.drawImage(img, -w / 2, -h / 2, w, h);
   ctx.restore();
   if (st.filter === 'vintage') vignette(ctx, 0.55);
   else if (st.filter === 'nb' || st.filter === 'doux') vignette(ctx, 0.35);
@@ -150,13 +190,20 @@ function wrap(ctx, text, maxW) {
 }
 
 /** Dessine du texte, renvoie la hauteur utilisée. `chars` limite le nombre de lettres (machine à écrire). */
-function textBlock(ctx, text, { x, y, maxW, size, weight = 700, color = '#fff', align = 'center', lh = 1.2, maxLines = 8, chars = Infinity }) {
-  ctx.font = `${weight} ${size}px ${FONT}`;
+function textBlock(ctx, text, { x, y, maxW, size, weight = 700, color = '#fff', align = 'center', lh = 1.2, maxLines = 8, chars = Infinity, font = FONT, outline = false }) {
+  ctx.font = `${weight} ${size}px ${font}`;
   ctx.fillStyle = color;
   ctx.textAlign = align;
   ctx.textBaseline = 'top';
   let lines = wrap(ctx, text, maxW);
   if (lines.length > maxLines) { lines = lines.slice(0, maxLines); lines[maxLines - 1] += '…'; }
+  if (outline) {   // contour blanc d'autocollant, avec une ombre grise décalée
+    ctx.lineJoin = 'round'; ctx.lineWidth = size * 0.3;
+    for (const [d, c] of [[size * 0.07, '#9a9a9a'], [0, '#fff']]) {
+      ctx.strokeStyle = c;
+      lines.forEach((l, i) => ctx.strokeText(l, x + d, y + i * size * lh + d));
+    }
+  }
   let left = chars;
   lines.forEach((l, i) => {
     if (left <= 0) return;
@@ -238,15 +285,41 @@ function element(ctx, key, p, [x, y, w, h], draw) {
   if (ctx === pctx) hits.push({ key, p, cx: cx + p.x, cy: cy + p.y, w: w * p.s, h: h * p.s });
 }
 
+// Polices déjà présentes sur les téléphones : rien à télécharger, mais le dessin varie un peu.
+const SERIF = 'Georgia, "Noto Serif", serif';
+const NARROW = '"HelveticaNeue-CondensedBlack", "Avenir Next Condensed", "Roboto Condensed", "Bahnschrift Condensed", "Arial Narrow", sans-serif-condensed, sans-serif';
+const SCRIPT = '"Snell Roundhand", "Dancing Script", "Segoe Script", "Brush Script MT", cursive';
 const TEXT_STYLES = {
-  blanc:   { label: 'Blanc', fg: () => '#fff' },
-  couleur: { label: 'Couleur', fg: () => state.color },
-  sombre:  { label: 'Fond sombre', fg: () => '#fff', bg: () => 'rgba(10,8,25,.72)' },
-  plein:   { label: 'Fond couleur', fg: () => contrast(state.color), bg: () => state.color },
+  blanc:     { label: 'Blanc', fg: () => '#fff' },
+  couleur:   { label: 'Couleur', fg: () => state.color },
+  sombre:    { label: 'Fond sombre', fg: () => '#fff', bg: () => 'rgba(10,8,25,.72)' },
+  plein:     { label: 'Fond couleur', fg: () => contrast(state.color), bg: () => state.color },
+  bordeaux:  { label: 'Bordeaux', font: SERIF, fg: () => '#f6e3e3', bg: () => '#4a171b', r: 14 },
+  rose:      { label: 'Rose pâle', font: SERIF, fg: () => '#3d1418', bg: () => '#f8e1e5', r: 14 },
+  noir:      { label: 'Noir', font: SERIF, fg: () => '#f8dfe3', bg: () => '#1c1517', r: 8 },
+  jaune:     { label: 'Jaune', font: SERIF, fg: () => '#ffc928' },
+  etiquette: { label: 'Étiquette', font: NARROW, upper: true, fg: () => '#fff', bg: () => '#f08a1c', r: 4 },
+  affiche:   { label: 'Affiche', font: NARROW, upper: true, fg: () => '#fff' },
+  elegant:   { label: 'Élégant', font: SCRIPT, weight: 500, fg: () => '#fff' },
+  sticker:   { label: 'Autocollant', font: NARROW, upper: true, weight: 900, fg: () => '#141414', outline: true },
 };
 function contrast(hex) {
   const n = parseInt(hex.slice(1), 16);
   return 0.3 * (n >> 16) + 0.59 * ((n >> 8) & 255) + 0.11 * (n & 255) > 140 ? '#1a1400' : '#fff';
+}
+
+/** Mise en forme d'un texte ou emoji : police, lignes et taille du cadre. */
+function measureText(ctx, l) {
+  const emoji = l.type === 'emoji';
+  const st = emoji ? TEXT_STYLES.blanc : TEXT_STYLES[l.style];
+  const size = emoji ? 190 : 84, lh = st.outline ? 1.05 : 1.2;
+  const font = st.font || FONT, weight = st.weight || 800, maxW = l.maxW || 880;
+  const text = st.upper ? l.text.toUpperCase() : l.text;
+  ctx.font = `${weight} ${size}px ${font}`;
+  const lines = wrap(ctx, text || ' ', maxW);
+  const w = Math.max(60, ...lines.map((x) => ctx.measureText(x).width)) + (emoji ? 0 : 60);
+  const h = lines.length * size * lh + (emoji ? 0 : 36);
+  return { st, size, lh, font, weight, maxW, text, lines, w, h };
 }
 
 function drawLayer(ctx, l) {
@@ -256,17 +329,24 @@ function drawLayer(ctx, l) {
     element(ctx, key, l, [-w / 2, -h / 2, w, h], () => ctx.drawImage(l.img, -w / 2, -h / 2, w, h));
     return;
   }
-  const emoji = l.type === 'emoji';
-  const size = emoji ? 190 : 84, lh = 1.2;
-  ctx.font = `800 ${size}px ${FONT}`;
-  const lines = wrap(ctx, l.text || ' ', 880);
-  const w = Math.max(60, ...lines.map((x) => ctx.measureText(x).width)) + (emoji ? 0 : 60);
-  const h = lines.length * size * lh + (emoji ? 0 : 36);
+  if (l.type === 'arrow') {
+    element(ctx, key, l, [-120, -100, 240, 200], () => {
+      ctx.strokeStyle = '#8bd450'; ctx.lineWidth = 13; ctx.lineCap = ctx.lineJoin = 'round';
+      shadow(ctx, true);
+      ctx.beginPath();
+      ctx.moveTo(105, 80);
+      ctx.bezierCurveTo(20, 95, -30, 40, 10, 5); ctx.bezierCurveTo(50, -20, 70, 45, 15, 55); ctx.bezierCurveTo(-50, 62, -85, 0, -90, -80);
+      ctx.moveTo(-112, -35); ctx.lineTo(-90, -82); ctx.lineTo(-48, -48);
+      ctx.stroke();
+      shadow(ctx, false);
+    });
+    return;
+  }
+  const { st, size, lh, font, weight, maxW, text, lines, w, h } = measureText(ctx, l);
   element(ctx, key, l, [-w / 2, -h / 2, w, h], () => {
-    const st = emoji ? TEXT_STYLES.blanc : TEXT_STYLES[l.style];
-    if (st.bg) { ctx.fillStyle = st.bg(); roundRect(ctx, -w / 2, -h / 2, w, h, 26); ctx.fill(); }
-    shadow(ctx, !st.bg);
-    textBlock(ctx, l.text, { x: 0, y: -lines.length * size * lh / 2 + size * 0.1, maxW: 880, size, weight: 800, lh, maxLines: 99, color: st.fg() });
+    if (st.bg) { ctx.fillStyle = st.bg(); roundRect(ctx, -w / 2, -h / 2, w, h, st.r ?? 26); ctx.fill(); }
+    shadow(ctx, !st.bg && !st.outline);
+    textBlock(ctx, text, { x: 0, y: -lines.length * size * lh / 2 + size * 0.1, maxW, size, weight, font, outline: st.outline, lh, maxLines: 99, color: st.fg() });
     shadow(ctx, false);
   });
 }
@@ -276,8 +356,8 @@ function drawLayer(ctx, l) {
  * t = temps dans la vidéo finale, tl = timeline().
  */
 function drawOverlay(ctx, t, tl) {
-  const tpl = state.tpl;
-  const { title, sub } = state.texts[tpl];
+  const tpl = state.noText ? '' : state.tpl;
+  const { title, sub } = state.texts[state.tpl];
   const accent = state.color;
   const total = tl.total;
   const clipEnd = tl.clipFrames / FPS;
@@ -448,11 +528,16 @@ async function loadPhoto(clip) {
     const img = await loadImage(url).catch(() => {
       throw new Error('Photo illisible sur ce navigateur. Convertissez-la en JPEG.');
     });
-    clip.photo = coverCanvas(img, W, H);
+    const r = Math.min(1, 1920 / Math.max(img.width, img.height));
+    clip.source = document.createElement('canvas');
+    clip.source.width = Math.max(1, Math.round(img.width * r)); clip.source.height = Math.max(1, Math.round(img.height * r));
+    clip.source.getContext('2d').drawImage(img, 0, 0, clip.source.width, clip.source.height);
+    clip.w = img.width; clip.h = img.height; clip.bg = edgeColors(clip.source);
+    setWhole(clip, isWide(clip));
     clip.res = `${img.width}×${img.height}`;
   } finally { URL.revokeObjectURL(url); }
   clip.duration = 10; clip.in = 0; clip.out = 3;
-  clip.thumb = await canvasToUrl(coverCanvas(clip.photo, 128, 200));
+  clip.thumb = await canvasToUrl(coverCanvas(clip.source, 128, 200));
 }
 
 async function loadVideo(clip) {
@@ -472,8 +557,9 @@ async function loadVideo(clip) {
     in: 0, out: Math.min(duration, 8),
     res: `${vtrack.displayWidth}×${vtrack.displayHeight}`,
     codec: vtrack.codec,
-    previewSink: new CanvasSink(vtrack, { width: 540, height: 960, fit: 'cover' }),
+    w: vtrack.displayWidth, h: vtrack.displayHeight, bg: ['#2a2540', '#14122b'],
   });
+  setWhole(clip, isWide(clip));
   // Bande d'images pour couper au doigt.
   const N = 8, strip = document.createElement('canvas');
   strip.width = N * 54; strip.height = 96;
@@ -483,7 +569,7 @@ async function loadVideo(clip) {
   for await (const wc of sink.canvasesAtTimestamps(Array.from({ length: N }, (_, k) => t0 + (k + 0.5) * duration / N))) {
     if (wc) {
       sctx.drawImage(wc.canvas, 0, 8, 128, 184, i * 54, 0, 54, 96);
-      if (!clip.thumb || i === 2) clip.thumb = await canvasToUrl(wc.canvas);
+      if (!clip.thumb || i === 2) { clip.thumb = await canvasToUrl(wc.canvas); clip.bg = edgeColors(wc.canvas); }
     }
     i++;
   }
@@ -524,6 +610,7 @@ function renderClips() {
       body = `<div class="meta"><span class="len"></span>${c.photo ? ' · photo' : ` sur ${fmt1(c.duration)} s${c.atrack ? '' : ' · sans son'}`}</div>
         <div class="trim pro">De <input type="number" inputmode="decimal" step="0.1" min="0" data-k="in" aria-label="Début" value="${fmt1(c.in)}">
         à <input type="number" inputmode="decimal" step="0.1" min="0" data-k="out" aria-label="Fin" value="${fmt1(c.out)}"> s</div>
+        ${canReframe(c) ? `<div class="frame"><button type="button" class="chip${c.whole ? ' active' : ''}" data-op="whole">Image entière</button><button type="button" class="chip${c.whole ? '' : ' active'}" data-op="fill">Plein écran</button></div>` : ''}
         ${c.off ? '<button type="button" class="btn small" data-op="on">Remettre dans la vidéo</button>' : ''}`;
     }
     li.innerHTML = `<canvas class="cv" width="128" height="200"></canvas><div><div class="name"></div>${body}</div>
@@ -549,6 +636,16 @@ function renderClips() {
   });
   const tl = timeline();
   const ready = tl.segs.length > 0;
+  const wide = state.clips.filter((c) => c.ready && !c.error && isWide(c));
+  $('frameBox').hidden = !wide.length;
+  if (wide.length) {
+    const cur = wide.every((c) => c.whole) ? true : wide.some((c) => c.whole) ? null : false;
+    chips('frameChips', [[true, '🖥️ Large : image entière'], [false, '📱 Portrait : plein écran']], cur, (v) => {
+      stopPlay();
+      wide.forEach((c) => setWhole(c, v));
+      renderClips(); refreshPreview();
+    });
+  }
   $('btnExport').disabled = !ready || state.exporting;
   $('btnAuto').disabled = state.busy || !state.clips.some((c) => c.ready) || state.clips.some((c) => !c.ready && !c.error);
   $('previewEmpty').hidden = ready;
@@ -597,7 +694,7 @@ function trimBar(c, li) {
       while (want !== null) {
         const x = want; want = null;
         const wc = await c.previewSink.getCanvas(c.t0 + clamp(x, 0, c.duration - 0.05));
-        if (wc) li.querySelector('.cv').getContext('2d').drawImage(wc.canvas, 0, 8, 540, 844, 0, 0, 128, 200);
+        if (wc) li.querySelector('.cv').getContext('2d').drawImage(coverCanvas(wc.canvas, 128, 200), 0, 0);
       }
     } catch (e) { console.warn(e); }
     busy = false;
@@ -633,6 +730,7 @@ function clipOp(c, op) {
   const i = state.clips.indexOf(c);
   if (i < 0) return;
   if (op === 'on') c.off = false;
+  if (op === 'whole' || op === 'fill') { stopPlay(); setWhole(c, op === 'whole'); }
   if (op === 'del') {
     state.clips.splice(i, 1);
     state.layers = state.layers.filter((l) => l.clipId !== c.id);
@@ -737,7 +835,7 @@ function hitAt([x, y]) {
 
 function select(key) {
   const old = layerOf(state.sel);
-  if (old && state.sel !== key && old.type !== 'image' && !old.text.trim()) state.layers = state.layers.filter((l) => l !== old);
+  if (old && state.sel !== key && old.text?.trim() === '') state.layers = state.layers.filter((l) => l !== old);
   state.sel = key;
   renderPanel();
   repaint();
@@ -818,17 +916,78 @@ function initGestures(toggle) {
   cv.addEventListener('pointercancel', end);
 }
 
+/** Un élément n'apparaît pas sur la carte de fin : on revient sur les vidéos. */
+function leaveEndCard(tl) {
+  if ($('scrub').value / 1000 * tl.total >= tl.clipFrames / FPS - 0.5) $('scrub').value = 80;
+}
+function currentSeg() {
+  const tl = timeline(), t = $('scrub').value / 1000 * tl.total;
+  return tl.segs.find((x) => t >= x.start && t < x.start + x.dur) || tl.segs[0];
+}
+
+/** Prépare les éléments d'un style ; ceux qui se toucheraient sont décalés vers le bas. */
+function styleLayers(st) {
+  let bottom = 0;
+  return st.layers.map((x) => {
+    const l = { type: 'text', x: W / 2, y: 900, s: 1, r: 0, style: 'blanc', ...x };
+    l.maxW = 960 / l.s - 60;
+    const half = (l.type === 'arrow' ? 200 : measureText(pctx, l).h) * l.s / 2;
+    l.y = Math.max(l.y, bottom + 18 + half);
+    bottom = l.y + half;
+    return l;
+  });
+}
+
+/** Pose un style de story sur le passage affiché, à la place du style précédent de ce passage. */
+async function applyStoryStyle(st) {
+  const tl = timeline();
+  if (!tl.segs.length) return;
+  stopPlay();
+  leaveEndCard(tl);
+  const clipId = currentSeg().clip.id;
+  state.layers = state.layers.filter((l) => !(l.pack && l.clipId === clipId));
+  const added = styleLayers(st).map((l) => ({ ...l, id: nextId++, pack: true, clipId }));
+  state.layers.push(...added);
+  setNoText(true);
+  $('styleBox').hidden = true;
+  state.sel = 'L' + added[0].id;
+  renderPanel();
+  showMsg('Style posé sur ce passage. Touchez chaque texte pour le changer.', true, 'playMsg');
+  await refreshPreview();
+}
+
+function setNoText(v) { state.noText = v; $('tplOn').checked = !v; }
+
+function renderStoryStyles() {
+  const box = $('styleBox');
+  box.innerHTML = '';
+  for (const st of STORY_STYLES) {
+    const b = document.createElement('button'), cv = document.createElement('canvas'), ctx = cv.getContext('2d');
+    b.type = 'button';
+    cv.width = 432; cv.height = 240;
+    const g = ctx.createLinearGradient(0, 0, 432, 240);
+    g.addColorStop(0, '#6d5a86'); g.addColorStop(1, '#2b3a55');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 432, 240);
+    const layers = styleLayers(st), ys = layers.map((l) => l.y);
+    ctx.scale(0.4, 0.4);
+    ctx.translate(0, 300 - (Math.min(...ys) + Math.max(...ys)) / 2);
+    for (const l of layers) drawLayer(ctx, l);
+    b.append(cv, st.label);
+    b.addEventListener('click', () => applyStoryStyle(st));
+    box.appendChild(b);
+  }
+}
+
 /** Ajoute un élément au milieu de l'écran et le sélectionne. */
 async function addLayer(l) {
   const tl = timeline();
   if (!tl.segs.length) return;
   stopPlay();
-  // Un élément n'apparaît pas sur la carte de fin : on revient sur les vidéos.
-  if ($('scrub').value / 1000 * tl.total >= tl.clipFrames / FPS - 0.5) $('scrub').value = 80;
+  leaveEndCard(tl);
   const n = state.layers.length % 5;
   const layer = { id: nextId++, x: W / 2, y: 620 + n * 90, s: 1, r: 0, style: 'sombre', clipId: null, ...l };
   state.layers.push(layer);
-  $('emojiBox').hidden = true;
+  $('emojiBox').hidden = $('styleBox').hidden = true;
   state.sel = 'L' + layer.id;
   renderPanel();
   if (layer.type === 'text') { $('elText').focus({ preventScroll: true }); $('elText').select(); }
@@ -840,19 +999,17 @@ function renderPanel() {
   box.hidden = !state.sel;
   $('dragHint').hidden = !!state.sel;
   if (!state.sel) return;
-  $('elName').textContent = l ? { text: 'Texte', emoji: 'Emoji', image: 'Image' }[l.type] : state.sel === 'logo' ? 'Logo' : state.sel === 'église' ? 'Nom de l\u2019église' : 'Texte du modèle';
+  $('elName').textContent = l ? { text: 'Texte', emoji: 'Emoji', image: 'Image', arrow: 'Flèche' }[l.type] : state.sel === 'logo' ? 'Logo' : state.sel === 'église' ? 'Nom de l\u2019église' : 'Texte du modèle';
   $('elText').hidden = !l || l.type !== 'text';
   if (l?.type === 'text' && $('elText').value !== l.text) $('elText').value = l.text;
   $('elStyle').hidden = !l || l.type !== 'text';
   $('elWhen').hidden = !l;
-  $('elDel').hidden = !l;
+  $('elDel').hidden = !l && state.sel !== 'texte';
   $('elReset').hidden = !!l;
   if (!l) return;
   if (l.type === 'text') chips('elStyle', Object.entries(TEXT_STYLES).map(([k, v]) => [k, v.label]), l.style, (v) => { l.style = v; renderPanel(); repaint(); });
   chips('elWhen', [[false, 'Toute la vidéo'], [true, 'Ce passage seulement']], !!l.clipId, (one) => {
-    const tl = timeline(), t = $('scrub').value / 1000 * tl.total;
-    const seg = tl.segs.find((x) => t >= x.start && t < x.start + x.dur);
-    l.clipId = one ? (seg || tl.segs[0])?.clip.id ?? null : null;
+    l.clipId = one ? currentSeg()?.clip.id ?? null : null;
     renderPanel(); repaint();
   });
 }
@@ -861,7 +1018,13 @@ const EMOJIS = ['🙏', '🙌', '❤️', '🔥', '✨', '🎉', '✝️', '🕊
 
 function initElements() {
   $('addText').addEventListener('click', () => addLayer({ type: 'text', text: 'Votre texte' }));
-  $('addEmoji').addEventListener('click', () => { $('emojiBox').hidden = !$('emojiBox').hidden; });
+  $('addEmoji').addEventListener('click', () => { $('emojiBox').hidden = !$('emojiBox').hidden; $('styleBox').hidden = true; });
+  $('addStyle').addEventListener('click', () => {
+    $('styleBox').hidden = !$('styleBox').hidden; $('emojiBox').hidden = true;
+    if (!$('styleBox').hidden) renderStoryStyles();
+  });
+  $('addArrow').addEventListener('click', () => addLayer({ type: 'arrow' }));
+  $('tplOn').addEventListener('change', (e) => { setNoText(!e.target.checked); if (state.sel && !layerOf(state.sel)) select(null); refreshPreview(); });
   for (const em of EMOJIS) {
     const b = document.createElement('button');
     b.type = 'button'; b.textContent = em;
@@ -885,7 +1048,7 @@ function initElements() {
   const zoom = (k) => { const h = selHit(); if (h) { resize(h.p, h.p.s * k); repaint(); } };
   $('elLess').addEventListener('click', () => zoom(1 / 1.15));
   $('elMore').addEventListener('click', () => zoom(1.15));
-  $('elDel').addEventListener('click', () => { state.layers = state.layers.filter((l) => 'L' + l.id !== state.sel); select(null); });
+  $('elDel').addEventListener('click', () => { if (state.sel === 'texte') setNoText(true); state.layers = state.layers.filter((l) => 'L' + l.id !== state.sel); select(null); });
   $('elReset').addEventListener('click', () => { Object.assign(posOf(state.sel), { x: 0, y: 0, s: 1, r: 0 }); repaint(); });
   $('elDone').addEventListener('click', () => select(null));
 }
@@ -933,7 +1096,7 @@ async function play(from = 0) {
         const base = c.t0 + c.in;
         while (alive() && at < seg.dur) {
           let late = false;
-          const sink = new CanvasSink(c.vtrack, { width: 540, height: 960, fit: 'cover', poolSize: 8 });
+          const sink = new CanvasSink(c.vtrack, { ...sinkOpts(c, 540, 960), poolSize: 8 });
           for await (const wc of sink.canvases(base + at, base + seg.dur)) {
             const time = seg.start + Math.max(at, wc.timestamp - base);
             // Téléphone trop lent : on saute en avant pour rester calé sur le son.
@@ -1113,7 +1276,7 @@ async function exportVideo() {
         }
         continue;
       }
-      const sink = new CanvasSink(c.vtrack, { width: W, height: H, fit: 'cover', poolSize: 3 });
+      const sink = new CanvasSink(c.vtrack, { ...sinkOpts(c, W, H), poolSize: 3 });
       const start = c.t0 + c.in;
       const stamps = Array.from({ length: seg.frames }, (_, i) => start + i / FPS);
       let last = null, i = 0;
@@ -1241,6 +1404,7 @@ function applyProposal(p) {
     textAnim: TEXT_ANIMS[p.textAnim] ? p.textAnim : 'fondu',
   };
   state.baseLook = { ...state.style };
+  setNoText(false);
   state.version = 0;
   if (!state.music) state.mood = MOODS[p.mood] ? p.mood : null;
   state.caption = p.caption || '';
@@ -1491,5 +1655,5 @@ function init() {
 init();
 
 // Accès pour les tests depuis la console.
-window.__cs = { state, addFiles, exportVideo, timeline, applyProposal, askAI, autoEdit, play, stopPlay, player, setStep, setMode, addLayer, select };
+window.__cs = { state, addFiles, exportVideo, timeline, applyProposal, askAI, autoEdit, play, stopPlay, player, setStep, setMode, addLayer, select, applyStoryStyle, STORY_STYLES };
 Object.defineProperty(window.__cs, 'hits', { get: () => hits });

@@ -40,7 +40,7 @@ Les ambiances (Paisible, Louange, Joyeux, Solennel, Noël) sont composées par l
 
 ## Éléments déplaçables
 
-Dans l'aperçu, on touche un texte, un emoji, une image ou le logo pour le déplacer, l'agrandir et le tourner (poignée ou deux doigts). Un élément ajouté peut rester toute la vidéo ou un seul passage. Pendant le geste, les zones recouvertes par Instagram sont affichées en rouge.
+Dans l'aperçu, on touche un texte, un emoji, une image ou le logo pour le déplacer, l'agrandir et le tourner (poignée ou deux doigts). Un élément ajouté peut rester toute la vidéo ou un seul passage. La croix rouge supprime l'élément, « Tout enlever » retire tous les textes et ajouts (sauf le logo et le nom de l'église), « Annuler » revient en arrière. Pendant le geste, les zones recouvertes par Instagram sont affichées en rouge.
 
 ## Styles de story et cadrage
 

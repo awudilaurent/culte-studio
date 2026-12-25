@@ -4,9 +4,9 @@ import {
   Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource,
   QUALITY_HIGH, canEncodeVideo, canEncodeAudio,
 } from 'mediabunny';
-import { MOODS, musicLoop, previewMusic } from './music.js?v=7';
-import { THEMES, STORY_STYLES, FILTERS, TRANSITIONS, TEXT_ANIMS } from './themes.js?v=7';
-import { analyse, plan } from './montage.js?v=7';
+import { MOODS, musicLoop, previewMusic } from './music.js?v=8';
+import { THEMES, STORY_STYLES, FILTERS, TRANSITIONS, TEXT_ANIMS } from './themes.js?v=8';
+import { analyse, plan } from './montage.js?v=8';
 
 const AI_URL = 'https://culte-studio-ia.culte-ai-worker.workers.dev/suggest';
 const W = 1080, H = 1920, FPS = 30;
@@ -793,9 +793,62 @@ const selHit = () => hits.find((h) => h.key === state.sel);
 let gesture = null;
 const fingers = new Map();
 
-/** Poignée d'angle, ramenée dans l'écran si l'élément dépasse. */
-function handleAt(h) {
-  const x = h.w / 2 + 20, y = h.h / 2 + 20, c = Math.cos(h.p.r), s = Math.sin(h.p.r);
+// ---------- Annuler ----------
+const undoStack = [];
+let typing = null;     // texte en cours de saisie : une seule étape d'annulation par saisie
+
+/** À appeler juste avant de modifier un élément. */
+function remember() {
+  undoStack.push({
+    layers: state.layers.map((l) => ({ ...l })),
+    pos: Object.fromEntries(Object.entries(state.pos).map(([k, p]) => [k, { ...p }])),
+    noText: state.noText,
+  });
+  if (undoStack.length > 50) undoStack.shift();
+  $('btnUndo').disabled = false;
+}
+
+function undo() {
+  const u = undoStack.pop();
+  if (!u) return;
+  gesture = typing = null;
+  // Les éléments d'un passage supprimé entre-temps ne reviennent pas.
+  state.layers = u.layers.filter((l) => !l.clipId || state.clips.some((c) => c.id === l.clipId));
+  state.pos = u.pos;
+  setNoText(u.noText);
+  if (state.sel && !layerOf(state.sel)) state.sel = null;
+  $('btnUndo').disabled = !undoStack.length;
+  showMsg('', false, 'playMsg');
+  renderPanel();
+  refreshPreview();
+}
+
+const canDelete = (key) => key === 'texte' || !!layerOf(key);
+
+function removeSelected() {
+  if (!canDelete(state.sel)) return;
+  remember();
+  if (state.sel === 'texte') setNoText(true);
+  state.layers = state.layers.filter((l) => 'L' + l.id !== state.sel);
+  select(null);
+}
+
+/** Enlève tous les éléments ajoutés et le texte du thème ; le logo et l'église restent. */
+function clearAll() {
+  if (!state.layers.length && state.noText) return;
+  stopPlay();
+  remember();
+  state.layers = [];
+  setNoText(true);
+  state.sel = null;
+  renderPanel();
+  showMsg('Tout est enlevé. « Annuler » remet tout en place.', true, 'playMsg');
+  refreshPreview();
+}
+
+/** Coin d'un élément (k = 1 : poignée en bas à droite, k = -1 : croix en haut à gauche), ramené dans l'écran. */
+function handleAt(h, k = 1) {
+  const x = k * (h.w / 2 + 20), y = k * (h.h / 2 + 20), c = Math.cos(h.p.r), s = Math.sin(h.p.r);
   return [clamp(h.cx + x * c - y * s, 45, W - 45), clamp(h.cy + x * s + y * c, 45, H - 45)];
 }
 
@@ -821,6 +874,15 @@ function drawSelection() {
   pctx.fillStyle = '#fff'; pctx.fill();
   pctx.fillStyle = '#14122b'; pctx.font = `700 48px ${FONT}`; pctx.textAlign = 'center'; pctx.textBaseline = 'middle';
   pctx.fillText('⤡', x, y + 2);
+  if (canDelete(h.key)) {
+    const [cx, cy] = handleAt(h, -1);
+    pctx.beginPath(); pctx.arc(cx, cy, 38, 0, 7);
+    pctx.fillStyle = '#e5484d'; pctx.fill();
+    pctx.strokeStyle = '#fff'; pctx.lineWidth = 8; pctx.lineCap = 'round';
+    pctx.beginPath();
+    pctx.moveTo(cx - 14, cy - 14); pctx.lineTo(cx + 14, cy + 14); pctx.moveTo(cx + 14, cy - 14); pctx.lineTo(cx - 14, cy + 14);
+    pctx.stroke();
+  }
   pctx.restore();
 }
 
@@ -837,6 +899,7 @@ function select(key) {
   const old = layerOf(state.sel);
   if (old && state.sel !== key && old.text?.trim() === '') state.layers = state.layers.filter((l) => l !== old);
   state.sel = key;
+  typing = null;
   renderPanel();
   repaint();
 }
@@ -861,12 +924,19 @@ function initGestures(toggle) {
     let h = selHit();
     if (fingers.size === 2 && h) {
       const q = pair();
+      if (!gesture?.moved) remember();
       gesture = { mode: 'pinch', p: h.p, s: h.p.s, r: h.p.r, ...q, moved: true };
       return;
     }
     if (fingers.size > 1) return;
     const corner = h && handleAt(h);
-    if (corner && Math.hypot(pt[0] - corner[0], pt[1] - corner[1]) < 85) {
+    const far = (c) => Math.hypot(pt[0] - c[0], pt[1] - c[1]);
+    const cross = h && canDelete(h.key) && handleAt(h, -1);
+    if (cross && far(cross) < 75 && far(cross) < far(corner)) {
+      gesture = { mode: 'del', x0: e.clientX, y0: e.clientY };
+      return;
+    }
+    if (corner && far(corner) < 85) {
       const dx = pt[0] - h.cx, dy = pt[1] - h.cy;
       gesture = { mode: 'corner', p: h.p, cx: h.cx, cy: h.cy, s: h.p.s, r: h.p.r, d: Math.max(20, Math.hypot(dx, dy)), a: Math.atan2(dy, dx), x0: e.clientX, y0: e.clientY };
       return;
@@ -886,6 +956,7 @@ function initGestures(toggle) {
     fingers.set(e.pointerId, pt);
     const g = gesture;
     if (!g.moved && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) < 5) return;
+    if (!g.moved && (g.mode === 'move' || g.mode === 'corner')) remember();
     g.moved = true;
     if (g.mode === 'move') {
       let cx = clamp(g.cx + pt[0] - g.pt[0], 0, W);
@@ -908,7 +979,8 @@ function initGestures(toggle) {
     if (fingers.size) { gesture = { mode: 'wait', moved: true }; return; }
     const g = gesture;
     gesture = null;
-    if (e.type === 'pointerup' && g.mode === 'tap' && !g.moved) {
+    if (e.type === 'pointerup' && g.mode === 'del' && !g.moved) removeSelected();
+    else if (e.type === 'pointerup' && g.mode === 'tap' && !g.moved) {
       if (state.sel && !player.on) select(null); else toggle();
     } else repaint();
   };
@@ -944,6 +1016,7 @@ async function applyStoryStyle(st) {
   if (!tl.segs.length) return;
   stopPlay();
   leaveEndCard(tl);
+  remember();
   const clipId = currentSeg().clip.id;
   state.layers = state.layers.filter((l) => !(l.pack && l.clipId === clipId));
   const added = styleLayers(st).map((l) => ({ ...l, id: nextId++, pack: true, clipId }));
@@ -984,6 +1057,7 @@ async function addLayer(l) {
   if (!tl.segs.length) return;
   stopPlay();
   leaveEndCard(tl);
+  remember();
   const n = state.layers.length % 5;
   const layer = { id: nextId++, x: W / 2, y: 620 + n * 90, s: 1, r: 0, style: 'sombre', clipId: null, ...l };
   state.layers.push(layer);
@@ -1004,11 +1078,12 @@ function renderPanel() {
   if (l?.type === 'text' && $('elText').value !== l.text) $('elText').value = l.text;
   $('elStyle').hidden = !l || l.type !== 'text';
   $('elWhen').hidden = !l;
-  $('elDel').hidden = !l && state.sel !== 'texte';
+  $('elDel').hidden = !canDelete(state.sel);
   $('elReset').hidden = !!l;
   if (!l) return;
-  if (l.type === 'text') chips('elStyle', Object.entries(TEXT_STYLES).map(([k, v]) => [k, v.label]), l.style, (v) => { l.style = v; renderPanel(); repaint(); });
+  if (l.type === 'text') chips('elStyle', Object.entries(TEXT_STYLES).map(([k, v]) => [k, v.label]), l.style, (v) => { remember(); l.style = v; renderPanel(); repaint(); });
   chips('elWhen', [[false, 'Toute la vidéo'], [true, 'Ce passage seulement']], !!l.clipId, (one) => {
+    remember();
     l.clipId = one ? currentSeg()?.clip.id ?? null : null;
     renderPanel(); repaint();
   });
@@ -1024,7 +1099,7 @@ function initElements() {
     if (!$('styleBox').hidden) renderStoryStyles();
   });
   $('addArrow').addEventListener('click', () => addLayer({ type: 'arrow' }));
-  $('tplOn').addEventListener('change', (e) => { setNoText(!e.target.checked); if (state.sel && !layerOf(state.sel)) select(null); refreshPreview(); });
+  $('tplOn').addEventListener('change', (e) => { remember(); setNoText(!e.target.checked); if (state.sel && !layerOf(state.sel)) select(null); refreshPreview(); });
   for (const em of EMOJIS) {
     const b = document.createElement('button');
     b.type = 'button'; b.textContent = em;
@@ -1044,12 +1119,14 @@ function initElements() {
     } catch { showMsg('Image illisible sur ce navigateur. Convertissez-la en JPEG ou PNG.', false, 'playMsg'); }
     URL.revokeObjectURL(url);
   });
-  $('elText').addEventListener('input', (e) => { const l = layerOf(state.sel); if (l) { l.text = e.target.value; repaint(); } });
-  const zoom = (k) => { const h = selHit(); if (h) { resize(h.p, h.p.s * k); repaint(); } };
+  $('elText').addEventListener('input', (e) => { const l = layerOf(state.sel); if (l) { if (typing !== l.id) { remember(); typing = l.id; } l.text = e.target.value; repaint(); } });
+  const zoom = (k) => { const h = selHit(); if (h) { remember(); resize(h.p, h.p.s * k); repaint(); } };
   $('elLess').addEventListener('click', () => zoom(1 / 1.15));
   $('elMore').addEventListener('click', () => zoom(1.15));
-  $('elDel').addEventListener('click', () => { if (state.sel === 'texte') setNoText(true); state.layers = state.layers.filter((l) => 'L' + l.id !== state.sel); select(null); });
-  $('elReset').addEventListener('click', () => { Object.assign(posOf(state.sel), { x: 0, y: 0, s: 1, r: 0 }); repaint(); });
+  $('elDel').addEventListener('click', removeSelected);
+  $('btnUndo').addEventListener('click', undo);
+  $('btnClear').addEventListener('click', clearAll);
+  $('elReset').addEventListener('click', () => { remember(); Object.assign(posOf(state.sel), { x: 0, y: 0, s: 1, r: 0 }); repaint(); });
   $('elDone').addEventListener('click', () => select(null));
 }
 

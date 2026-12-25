@@ -13,7 +13,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Culte Studio">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
   <script type="importmap">
     { "imports": { "mediabunny": "./lib/mediabunny.min.mjs" } }
   </script>
@@ -112,6 +112,10 @@
         <input id="imgInput" type="file" accept="image/*" hidden>
       </div>
       <div id="emojiBox" class="emojis" hidden></div>
+      <div class="adders tools">
+        <button type="button" id="btnUndo" class="btn small ghost" disabled>↩️ Annuler</button>
+        <button type="button" id="btnClear" class="btn small ghost">🧹 Tout enlever</button>
+      </div>
       <p id="dragHint" class="hint center">Touchez un texte, un emoji ou le logo dans l'image pour le déplacer.</p>
       <div id="elPanel" class="el-panel" hidden>
         <div class="el-head"><strong id="elName"></strong>
@@ -124,7 +128,7 @@
         <div id="elWhen" class="chips"></div>
         <button type="button" id="elDel" class="btn small ghost">🗑️ Supprimer</button>
         <button type="button" id="elReset" class="btn small ghost">↺ Remettre en place</button>
-        <p class="hint">Glissez pour déplacer. Le rond blanc, ou deux doigts, agrandit et tourne.</p>
+        <p class="hint">Glissez pour déplacer. Le rond blanc, ou deux doigts, agrandit et tourne. La croix rouge supprime.</p>
       </div>
       <button type="button" id="btnOther" class="btn block">🔄 Autre version</button>
       <button type="button" id="btnNext" class="btn primary block easy-only">C'est bon, créer la vidéo →</button>
@@ -213,6 +217,6 @@
     </footer>
   </main>
 
-  <script type="module" src="app.js?v=7"></script>
+  <script type="module" src="app.js?v=8"></script>
 </body>
 </html>
